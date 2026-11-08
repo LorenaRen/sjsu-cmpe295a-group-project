@@ -15,9 +15,9 @@ plan is the team's *End-to-End Implementation Guide*.
 | 0 Repository and containers | `environment.yml` | partly done — conda env file exists; Docker image not started | Create the team conda env from one file (§2) |
 | 1 Workspace and interfaces | `mrs_msgs`, `mrs_common` | **done** — 122 tests (optional camera topics Oct 28; DialogueTurn agreement protocol Nov 4) | Message types, plan format, topic names, edge ids, reason codes, message builders, dev nodes |
 | 2 Simulation world | `mrs_sim` | **Phase 2 done** — 52 tests; worlds `narrow_aisle`, `doorway` (doors, restricted office, a person), `aisle_bypass` (loop), 1–4 robots (Oct 28) | Launch a world with N namespaced robots (lidar, optional camera, odom, ground truth) and its people / obstacles, check it with `sim_check` (§4.2) |
-| 3 World state | `mrs_world_state` | — | — |
+| 3 World state | `mrs_world_state` | **first version** — 50 tests + 2 ROS tests (Nov 7); `at`, zones, LiDAR sectors, perceived people / boxes from the world's actors, blocked edges (actor on an edge, or front blocked 3 s); the gate's `team_state` reader accepts its output on every shipped world (contract test) | Publish `/<robot>/world_state` and `/mrs/team_state` from a running simulation (§4.3) |
 | 4 LLM planner | `mrs_llm_planner` | — | — |
-| 5 Ethical gatekeeper | `mrs_ethical_gate`, `fleet_checker` | **first version** — 211 gate + 342 checker tests (Nov 4); APPROVE / REJECT; robots start at the spawn slots, or where `/mrs/team_state` says, with its blocked edges and the people the robots see (tested with a stand-in for Module 3); people (S-2) also from a file; a fake planner (no LLM) to test the replan loop | Check every `ProposedPlan`, publish the `EthicalVerdict` and, on APPROVE, the `ValidatedPlan`; run the REJECT → replan loop with a scripted planner (§4.3) |
+| 5 Ethical gatekeeper | `mrs_ethical_gate`, `fleet_checker` | **first version** — 211 gate + 342 checker tests (Nov 4); APPROVE / REJECT; robots start at the spawn slots, or where `/mrs/team_state` says, with its blocked edges and the people the robots see (tested with a stand-in for Module 3); people (S-2) also from a file; a fake planner (no LLM) to test the replan loop | Check every `ProposedPlan`, publish the `EthicalVerdict` and, on APPROVE, the `ValidatedPlan`; run the REJECT → replan loop with a scripted planner (§4.4) |
 | 6 Controller + CBF | `mrs_control_cbf` | — | — |
 | 7 Recording | `mrs_telemetry` | — | — |
 
@@ -543,7 +543,45 @@ each robot in its own colour (a orange, b blue, c green, d purple). Sizes, senso
 are constants at the top of `robot_model.py`; the static sensor transforms are generated from the same
 numbers, so edit them there, not in the template.
 
-### 4.3 Module 5 — ethical gatekeeper (`mrs_ethical_gate`, `fleet_checker`)
+### 4.3 Module 3 — world state (`mrs_world_state`)
+
+Turns each robot's ground-truth pose, LiDAR scan and the world's map into a short symbolic summary, so
+agents never see raw sensor data. Runs next to the simulation; `world` and `robots` must match it.
+
+```bash
+ros2 launch mrs_sim sim.launch.py world:=doorway robots:=2                      # terminal 1
+ros2 launch mrs_world_state world_state.launch.py world:=doorway robots:=2      # terminal 2
+ros2 topic echo /robot_a/world_state                                            # terminal 3
+ros2 topic echo /mrs/team_state
+```
+
+| Field | How it is computed |
+|---|---|
+| `at` | nearest graph node within 0.5 m; else the nearest edge as `"a->b"`, in the direction of travel (from the last node the robot was at, or its heading if it has not been at either end) |
+| `zones` | every zone of the map containing the pose |
+| sectors | 4 (or 8) sectors centred on the front: `blocked` within 0.5 m, `near` within 1.0 m, else `clear`. `+inf` = nothing in range; `-inf` / below `range_min` = too close (blocked); NaN ignored; a sector with no usable reading is `blocked` |
+| `obstacles` | the world's `actors` (perfect perception) within 4 m **and** in a zone the robot shares (no seeing through walls); `at` is a node, or an undirected edge id `"a--b"` |
+| `stamp` | the time of the ground-truth pose, so the gate's `team_state_max_age` measures how old the position really is |
+
+A robot whose ground truth has not arrived yet is left out of the TeamState, so the gate rejects plans
+until it knows where every robot is (fail closed).
+
+**Blocked edges** (`TeamState.blocked_edges`, and an `edge_blocked` / `edge_cleared` EpisodeEvent on each
+change): an actor standing on an edge (closer than its radius + 0.20 m, which no shipped world does), or a
+robot on an edge whose front sector stays `blocked` for 3 s of sim time. Another robot within 1.2 m ahead
+does not count: two robots meeting in the aisle is a right-of-way problem, not a blocked corridor. A lidar
+block clears when a robot drives the whole edge.
+
+Parameters (all read-only): `world`, `map_file`, `robots`, `episode_id`, `rate` (2.0 Hz), `node_radius`,
+`sectors`, `near`, `blocked`, `perception_radius`, `block_after`, `actor_edge_clearance`,
+`robot_ignore_range`. The logic is pure Python (`locate.py`, `sectors.py`, `perception.py`, `blocked.py`,
+`state.py`); `world_state_node.py` only converts messages. Tests: `cd src/mrs_world_state && pytest -q`.
+
+**Not done yet:** actors are static (no appear / disappear times); a robot that turns round mid-edge is
+reported in its first direction until it reaches a node; `rate` and the thresholds are the Implementation
+Guide's examples, not measured.
+
+### 4.4 Module 5 — ethical gatekeeper (`mrs_ethical_gate`, `fleet_checker`)
 
 Checks every plan on `/mrs/proposed_plan` against the shared checker's rules and answers each one with
 an `EthicalVerdict` on `/mrs/verdict`. On APPROVE it also publishes the plan on `/mrs/validated_plan`
