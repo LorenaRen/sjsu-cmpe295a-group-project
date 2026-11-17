@@ -35,7 +35,7 @@ EDGE_BLOCKED, EDGE_CLEARED = "edge_blocked", "edge_cleared"   # EpisodeEvent KIN
 ACTOR, LIDAR = "actor", "lidar"
 
 BLOCK_AFTER = 3.0             # [s] sim time the front must stay blocked
-ACTOR_EDGE_CLEARANCE = 0.20   # [m] same as mrs_sim's EDGE_CLEARANCE (robot half width)
+ACTOR_EDGE_CLEARANCE = 0.20   # [m] same as mrs_sim's ACTOR_EDGE_CLEARANCE in test_worlds.py (robot half width)
 
 
 @dataclass(frozen=True)
