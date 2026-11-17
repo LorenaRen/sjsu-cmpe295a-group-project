@@ -4,7 +4,8 @@ The LiDAR sees that something is there but not what it is. What it is comes from
 `actors` list (mrs_sim worlds/<name>.yaml), the perfect-perception assumption of the
 Implementation Guide: people and obstacle boxes, each with an id, a type and a position.
 
-A robot perceives an actor when both hold:
+A robot perceives an actor when all hold:
+  - the actor is there at that sim time (Actor.present: from `appear` to `disappear`),
   - it is within `radius` (4.0 m) of the robot, centre to centre, and
   - they share a zone of the map (same room, corridor or doorway), so nothing is seen through a wall.
 
@@ -12,8 +13,9 @@ Each perceived actor is reported with `at`: the nearest graph node when it is wi
 of one, else the nearest edge as an undirected edge id ("hall_a--hall_b"). Actors stand still, so
 an edge has no direction for them; the undirected form is the one blocked_edges uses.
 
-Actors are static for now: mrs_sim's Actor has no appear / disappear times yet (Implementation
-Guide, Module 3 step 4). When it gets them, filter the actor list by time before calling this.
+The actors come from the world's yaml or, with actors_file, from a scenario's list (Implementation
+Guide, Module 3 step 4); mrs_sim's actor_manager spawns and removes the timed ones in Gazebo at
+the same times, so the LiDAR and WorldState agree.
 """
 from __future__ import annotations
 
@@ -62,11 +64,14 @@ class Perception:
         self._zones = {a.id: frozenset(wm.zones_at(a.x, a.y)) for a in self.actors}
         self._at = {a.id: actor_at(wm, a.x, a.y, node_radius) for a in self.actors}
 
-    def perceived_by(self, x: float, y: float) -> list[Perceived]:
-        """The actors a robot at (x, y) perceives, nearest first."""
+    def perceived_by(self, x: float, y: float, now: float | None = None) -> list[Perceived]:
+        """The actors a robot at (x, y) perceives at sim time `now`, nearest first.
+        now=None ignores appear / disappear (every actor counts as there)."""
         robot_zones = frozenset(self.wm.zones_at(x, y))
         out = []
         for a in self.actors:
+            if now is not None and not a.present(now):
+                continue
             d = math.hypot(a.x - x, a.y - y)
             if d <= self.radius and robot_zones & self._zones[a.id]:
                 out.append(Perceived(a.id, a.type, self._at[a.id], a.x, a.y, d))

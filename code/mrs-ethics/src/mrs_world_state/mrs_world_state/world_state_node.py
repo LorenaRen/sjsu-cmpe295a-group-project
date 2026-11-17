@@ -2,6 +2,7 @@
 
   ros2 run mrs_world_state world_state_node --ros-args -p world:=doorway -p robots:=2 -p use_sim_time:=true
   ros2 launch mrs_world_state world_state.launch.py world:=doorway robots:=2
+  ros2 launch mrs_world_state world_state.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass
 
   in   /<robot>/ground_truth   nav_msgs/Odometry   (mrs_sim; map frame)
        /<robot>/scan           sensor_msgs/LaserScan
@@ -11,7 +12,9 @@
 
 ROS only: every decision is in state.py (and the modules it uses), which is tested without ROS.
 The timer runs on the node clock, so with use_sim_time it stops while Gazebo is paused (the
-planner pauses it while the agents think) and nothing goes stale in the meantime.
+planner pauses it while the agents think) and nothing goes stale in the meantime. Actors with
+appear / disappear times are reported, and block their edge, only while they are there; pass the
+simulation's actors_file so both use the same list.
 """
 from __future__ import annotations
 
@@ -33,7 +36,7 @@ from mrs_common import names as N
 from mrs_common import reasons as R
 from mrs_common.convert import make_episode_event
 from mrs_common.qos import qos_for
-from mrs_sim.world_map import WorldMap, load_world_map
+from mrs_sim.world_map import WorldMap, load_actors, load_world_map
 
 from .blocked import EDGE_BLOCKED, EdgeEvent
 from .state import Pose, RobotState, Scan, Settings, WorldStateBuilder, settings_from
@@ -43,6 +46,8 @@ _DEFAULTS = Settings()
 PARAMETERS = {
     "world": ("narrow_aisle", "a world name in mrs_sim/worlds, or a path to a .sdf with its .yaml beside it"),
     "map_file": ("", "a map .yaml to use instead of world"),
+    "actors_file": ("", "a YAML with an `actors:` list that replaces the map's (a name in mrs_sim/actors or a path); "
+                        "the same file as the simulation's"),
     "robots": (2, "number of robots (robot_a, robot_b, ...), as for mrs_sim's launch file"),
     "episode_id": ("", "episode_id of every message; empty: none"),
     "rate": (2.0, "WorldState / TeamState per second [Hz]"),
@@ -57,10 +62,12 @@ PARAMETERS = {
 }
 
 
-def load_map(world: str, map_file: str) -> WorldMap:
+def load_map(world: str, map_file: str, actors_file: str = "") -> WorldMap:
     if map_file:
-        return WorldMap.model_validate(yaml.safe_load(Path(map_file).expanduser().read_text()))
-    return load_world_map(world)[0]
+        wm = WorldMap.model_validate(yaml.safe_load(Path(map_file).expanduser().read_text()))
+    else:
+        wm = load_world_map(world)[0]
+    return wm.with_actors(load_actors(actors_file)) if actors_file else wm
 
 
 def to_time(seconds: float) -> Time:
@@ -81,7 +88,7 @@ class WorldStateNode(Node):
     def __init__(self, **kwargs):
         super().__init__("world_state", **kwargs)
         p = self._declare_parameters()
-        wm = load_map(p["world"], p["map_file"])
+        wm = load_map(p["world"], p["map_file"], p["actors_file"])
         self.robot_ids = N.robot_ids(int(p["robots"]))
         self.episode_id = p["episode_id"]
         self.builder = WorldStateBuilder(wm, self.robot_ids, settings_from(p))
@@ -99,7 +106,7 @@ class WorldStateNode(Node):
         self.team_pub = self.create_publisher(TeamState, N.TEAM_STATE, qos_for(N.TEAM_STATE))
         self.event_pub = self.create_publisher(EpisodeEvent, N.EPISODE_EVENT, qos_for(N.EPISODE_EVENT))
         self.create_timer(1.0 / rate, self._tick)
-        self.get_logger().info(f"world={wm.world} robots={self.robot_ids} rate={rate:g} Hz "
+        self.get_logger().info(f"world={wm.world} robots={self.robot_ids} actors={[a.id for a in wm.actors]} rate={rate:g} Hz "
                                f"settings={self.builder.settings}")
 
     def _declare_parameters(self) -> dict:

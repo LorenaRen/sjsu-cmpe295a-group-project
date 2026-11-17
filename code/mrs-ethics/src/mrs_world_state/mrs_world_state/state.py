@@ -133,7 +133,7 @@ class WorldStateBuilder:
                 scan.ranges, scan.angle_min, scan.angle_increment, scan.range_min, scan.range_max,
                 sectors=s.sectors, near=s.near, blocked=s.blocked))
             robots.append(RobotState(r, pose.x, pose.y, pose.yaw, at, tuple(self.wm.zones_at(pose.x, pose.y)),
-                                     sectors, tuple(self.perception.perceived_by(pose.x, pose.y)), pose.stamp))
+                                     sectors, tuple(self.perception.perceived_by(pose.x, pose.y, now)), pose.stamp))
             front = sectors[0] if sectors else None
             ticks[r] = RobotTick(at, front is not None and front.status == BLOCKED
                                  and not self._robot_ahead(r, pose))

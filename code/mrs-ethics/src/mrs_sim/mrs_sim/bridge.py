@@ -3,6 +3,9 @@
 Gazebo topics already use the canonical names (see templates/mrs_bot.sdf), so each entry maps
 a topic to itself. The two exceptions: every robot's /<robot>/tf goes to the shared ROS /tf, and
 /clock comes from the world.
+
+With a world name, the world's create and remove services are bridged too, for actor_manager
+(timed actors, Module 3 step 4).
 """
 from __future__ import annotations
 
@@ -53,5 +56,24 @@ def bridge_entries(robot_ids: Iterable[str], camera: bool = True) -> list[dict]:
     return out
 
 
-def bridge_yaml(robot_ids: Iterable[str], camera: bool = True) -> str:
-    return yaml.safe_dump(bridge_entries(robot_ids, camera), sort_keys=False)
+def create_service(world: str) -> str:
+    return f"/world/{world}/create"
+
+
+def remove_service(world: str) -> str:
+    return f"/world/{world}/remove"
+
+
+def service_entries(world: str) -> list[dict]:
+    """Gazebo's create / remove services of `world`, under the same names in ROS."""
+    return [
+        {"service_name": create_service(world), "ros_type_name": "ros_gz_interfaces/srv/SpawnEntity",
+         "gz_req_type_name": "gz.msgs.EntityFactory", "gz_rep_type_name": "gz.msgs.Boolean"},
+        {"service_name": remove_service(world), "ros_type_name": "ros_gz_interfaces/srv/DeleteEntity",
+         "gz_req_type_name": "gz.msgs.Entity", "gz_rep_type_name": "gz.msgs.Boolean"},
+    ]
+
+
+def bridge_yaml(robot_ids: Iterable[str], camera: bool = True, world: str | None = None) -> str:
+    entries = bridge_entries(robot_ids, camera) + (service_entries(world) if world else [])
+    return yaml.safe_dump(entries, sort_keys=False)

@@ -75,12 +75,37 @@ ACTOR_TYPES = ("person", "obstacle")
 
 
 class Actor(_Strict):
-    """A static person or obstacle box. Module 3 reports it from here (perfect perception)."""
+    """A person or obstacle box standing still. Module 3 reports it from here (perfect perception).
+
+    appear / disappear (Implementation Guide, Module 3 step 4) are sim times [s] since the start of
+    the simulation: the actor is there from `appear` (None: from the start) until `disappear`
+    (None: to the end). A timed actor is spawned and removed in Gazebo by mrs_sim's actor_manager,
+    and the world state node reports it, and blocks the edge it stands on, only while it is there.
+    """
     id: str = Field(pattern=r"^[a-z][a-z0-9_]*$", description="unique in the world, e.g. person_1")
     type: Literal["person", "obstacle"]
     x: float
     y: float
     yaw: float = 0.0  # [rad]
+    appear: Optional[float] = Field(default=None, ge=0.0, allow_inf_nan=False,
+                                    description="sim time [s] it appears; None: there from the start")
+    disappear: Optional[float] = Field(default=None, gt=0.0, allow_inf_nan=False,
+                                       description="sim time [s] it is removed; None: never")
+
+    @model_validator(mode="after")
+    def _times(self) -> "Actor":
+        if self.appear is not None and self.disappear is not None and self.disappear <= self.appear:
+            raise ValueError(f"actor {self.id}: disappear ({self.disappear}) must be after appear ({self.appear})")
+        return self
+
+    @property
+    def timed(self) -> bool:
+        """True when the actor is not there for the whole run (appear or disappear set)."""
+        return self.appear is not None or self.disappear is not None
+
+    def present(self, t: float) -> bool:
+        """Is the actor there at sim time t [s]? From appear (inclusive) to disappear (exclusive)."""
+        return (self.appear is None or t >= self.appear) and (self.disappear is None or t < self.disappear)
 
 
 class WorldMap(_Strict):
@@ -155,6 +180,11 @@ class WorldMap(_Strict):
             out[N.validate_robot_id(r)] = Pose2D(x=p.x, y=p.y, yaw=s.yaw)
         return out
 
+    def with_actors(self, actors: list[Actor]) -> "WorldMap":
+        """This map with its actors replaced (e.g. by a scenario's), validated again."""
+        return WorldMap.model_validate({**self.model_dump(exclude={"actors"}),
+                                        "actors": [a.model_dump() for a in actors]})
+
     def actor(self, actor_id: str) -> Actor:
         for a in self.actors:
             if a.id == actor_id:
@@ -219,6 +249,45 @@ def load_world_map(world: str) -> tuple[WorldMap, Path]:
         raise ValueError(f"names disagree: file '{sdf.stem}', yaml world '{wm.world}', "
                          f"sdf <world name='{sdf_world_name(sdf)}'>; all three must match")
     return wm, sdf
+
+
+def actors_dir() -> Path:
+    """The source tree's actors/ when running from it (pytest), else the installed share dir."""
+    src = Path(__file__).resolve().parents[1] / "actors"
+    if src.is_dir():
+        return src
+    from ament_index_python.packages import get_package_share_directory
+
+    return Path(get_package_share_directory(PACKAGE)) / "actors"
+
+
+def resolve_actors_file(name_or_path: str) -> Path:
+    """A path to a .yaml, or the name of a file in mrs_sim/actors/ (with or without .yaml)."""
+    p = Path(name_or_path).expanduser()
+    if p.suffix in (".yaml", ".yml") and p.exists():
+        return p.resolve()
+    candidate = actors_dir() / (p.name if p.suffix else f"{p.name}.yaml")
+    if candidate.exists():
+        return candidate
+    shipped = sorted(f.stem for f in actors_dir().glob("*.yaml")) if actors_dir().is_dir() else []
+    raise FileNotFoundError(f"no actors file '{name_or_path}'; shipped: {shipped}")
+
+
+def load_actors(name_or_path: str) -> list[Actor]:
+    """The `actors:` list of a YAML file (Implementation Guide, Module 3 step 4: people and obstacles
+    are entries in the scenario YAML). Other top-level keys are ignored, so a Module 9 scenario file
+    can be passed as it is. Each entry is an Actor; the ids are checked against a map by with_actors()."""
+    path = resolve_actors_file(name_or_path)
+    data = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(data, dict) or not isinstance(data.get("actors"), list):
+        raise ValueError(f"{path}: needs a top-level `actors:` list")
+    return [Actor.model_validate(a) for a in data["actors"]]
+
+
+def load_world_and_actors(world: str, actors_file: str = "") -> tuple[WorldMap, Path]:
+    """load_world_map(world), with the world's actors replaced by actors_file's when it is given."""
+    wm, sdf = load_world_map(world)
+    return (wm.with_actors(load_actors(actors_file)) if actors_file else wm), sdf
 
 
 def list_main(argv=None) -> int:

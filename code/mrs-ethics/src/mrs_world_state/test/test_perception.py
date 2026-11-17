@@ -44,3 +44,12 @@ def test_actor_at_a_node(doorway):
 def test_bad_radius(doorway):
     with pytest.raises(ValueError):
         Perception(doorway, radius=-1.0)
+
+
+def test_timed_actor_is_seen_only_while_there(doorway):
+    box = Actor(id="box_1", type="obstacle", x=3.0, y=-0.6, appear=10.0, disappear=20.0)
+    p = Perception(doorway, [box])
+    assert [x.id for x in p.perceived_by(2.0, 0.0)] == ["box_1"]         # times ignored
+    assert p.perceived_by(2.0, 0.0, now=5.0) == []
+    assert [x.id for x in p.perceived_by(2.0, 0.0, now=10.0)] == ["box_1"]
+    assert p.perceived_by(2.0, 0.0, now=20.0) == []

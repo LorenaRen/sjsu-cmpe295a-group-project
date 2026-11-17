@@ -102,3 +102,34 @@ def test_publishes_world_state_and_team_state(ros):
         ex.shutdown()
         node.destroy_node()
         probe.destroy_node()
+
+
+def test_actors_file_replaces_the_worlds_actors(ros, tmp_path):
+    """An actor from actors_file standing on an edge shows up in TeamState.blocked_edges (the node runs
+    on the wall clock here, so the actor's times are chosen to cover it)."""
+    actors = tmp_path / "actors.yaml"
+    actors.write_text("actors:\n  - {id: box_1, type: obstacle, x: 4.0, y: 0.0, appear: 0.0, disappear: 1.0e12}\n")
+    node = WorldStateNode(parameter_overrides=[Parameter("world", value="doorway"),
+                                               Parameter("actors_file", value=str(actors)),
+                                               Parameter("robots", value=1),
+                                               Parameter("rate", value=10.0)])
+    assert [a.id for a in node.builder.wm.actors] == ["box_1"]           # person_1 replaced
+    probe = rclpy.create_node("probe")
+    got = {"team": None}
+    probe.create_subscription(TeamState, N.TEAM_STATE, lambda m: got.__setitem__("team", m), qos_for(N.TEAM_STATE))
+    gt = probe.create_publisher(Odometry, N.robot_topic("robot_a", N.GROUND_TRUTH),
+                                qos_for(N.robot_topic("robot_a", N.GROUND_TRUTH)))
+    ex = SingleThreadedExecutor()
+    ex.add_node(node)
+    ex.add_node(probe)
+    try:
+        def ready():
+            gt.publish(odom(2.0, 0.0, 0.0))
+            return got["team"] is not None and got["team"].robots
+        assert spin_until(ex, ready)
+        assert list(got["team"].blocked_edges) == ["hall_a--hall_b"]
+        assert [o.id for o in got["team"].robots[0].obstacles] == ["box_1"]
+    finally:
+        ex.shutdown()
+        node.destroy_node()
+        probe.destroy_node()

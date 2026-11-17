@@ -15,6 +15,8 @@ setup(
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
         # A world is a pair: <name>.sdf (Gazebo) + <name>.yaml (waypoint graph, zones, spawns).
         ("share/" + package_name + "/worlds", glob("worlds/*.sdf") + glob("worlds/*.yaml")),
+        # Actor sets (people, obstacles, with optional appear / disappear times) for actors_file:=...
+        ("share/" + package_name + "/actors", glob("actors/*.yaml")),
     ],
     install_requires=["setuptools", "pydantic>=2", "pyyaml"],
     zip_safe=True,
@@ -28,6 +30,7 @@ setup(
         "console_scripts": [
             "sim_check = mrs_sim.sim_check:main",
             "list_worlds = mrs_sim.world_map:list_main",
+            "actor_manager = mrs_sim.actor_manager:main",
         ],
     },
 )

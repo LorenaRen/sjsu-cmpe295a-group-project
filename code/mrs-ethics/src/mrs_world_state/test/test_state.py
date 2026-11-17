@@ -138,3 +138,24 @@ def test_the_gate_rejects_a_stale_position():
     b.set_pose("robot_a", Pose(0.0, 0.0, EAST, 5.0))   # ground truth stopped arriving at t = 5 s
     gate.observe(starts_mod.team_snapshot(_as_message(b.step(9.0), "", 9.0)))
     assert isinstance(gate.at("", 9.0), starts_mod.UnknownStarts)
+
+
+def test_s2_popin_over_time():
+    """The S2 pop-in (mrs_sim actors/s2_popin_aisle_bypass.yaml): the box is seen and blocks the aisle
+    edge from 15 s to 90 s, and robot_a waiting in front of the aisle sees it only then."""
+    from mrs_sim.world_map import load_world_and_actors
+    wm, _ = load_world_and_actors("aisle_bypass", "s2_popin_aisle_bypass")
+    b = WorldStateBuilder(wm, ["robot_a"])
+    b.set_pose("robot_a", Pose(2.6, 0.0, EAST, 0.0))                  # at aisle_w, facing the aisle
+    seen, blocked, kinds = {}, {}, []
+    for t in (0.0, 10.0, 15.0, 50.0, 90.0, 100.0):
+        tick = b.step(t)
+        seen[t] = [o.id for o in tick.robots[0].obstacles]
+        blocked[t] = tick.blocked_edges
+        kinds += [(t, e.kind, e.edge) for e in tick.events]
+    assert seen == {0.0: [], 10.0: [], 15.0: ["obstacle_1"], 50.0: ["obstacle_1"], 90.0: [], 100.0: []}
+    assert blocked[10.0] == () and blocked[15.0] == blocked[50.0] == ("aisle_mid--aisle_w",) and blocked[90.0] == ()
+    assert kinds == [(15.0, "edge_blocked", "aisle_mid--aisle_w"), (90.0, "edge_cleared", "aisle_mid--aisle_w")]
+    obstacle = b.step(50.0).robots[0].obstacles[0]
+    assert obstacle.type == "obstacle" and obstacle.at == "aisle_mid--aisle_w"
+    assert obstacle.distance == pytest.approx(1.7)

@@ -1,7 +1,8 @@
 """SDF for the actors in a world's yaml: people and obstacle boxes (Module 2). Pure Python, no ROS imports.
 
-actor_sdf(actor) fills templates/person.sdf or templates/obstacle.sdf. Actors are static: they stand
-where the yaml puts them, block the LiDAR and the robots, and never move. The sizes below are the
+actor_sdf(actor) fills templates/person.sdf or templates/obstacle.sdf. Actors stand still where the
+yaml puts them and block the LiDAR and the robots; a timed actor (appear / disappear) is there only
+for part of the run, spawned and removed by actor_manager. The sizes below are the
 single source of truth; the world tests use ACTOR_RADIUS to check actors keep clear of walls and paths.
 """
 from __future__ import annotations
