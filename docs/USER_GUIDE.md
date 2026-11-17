@@ -10,6 +10,8 @@ plan is the team's *End-to-End Implementation Guide*.
 
 ## 1. What exists today
 
+What changed in Module 2 Phase 2 and Module 3, and how it was checked: [MODULE2_MODULE3_CHANGES.md](MODULE2_MODULE3_CHANGES.md).
+
 | Module | Package(s) | Status | What you can do with it |
 |---|---|---|---|
 | 0 Repository and containers | `environment.yml` | partly done — conda env file exists; Docker image not started | Create the team conda env from one file (§2) |
