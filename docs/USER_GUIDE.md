@@ -488,7 +488,7 @@ room_w_s (robot_a)                                     room_e_s (robot_d)
 ```
 
 **`doorway`**: a hall (`corridor_2`, 1.9 m wide) with doorways to `room_2` and to a private office
-(`office_1`, type `restricted`), a one-lane `corridor_1` (capacity 1) from the hall to `room_3`, and a
+(`office_1`, type `restricted`), a one-lane `corridor_1` (0.9 m wide, capacity 1) from the hall to `room_3`, and a
 person (`person_1`) standing in the hall beside the path. Every doorway (`door_A`–`door_D`, 1 m wide) is a
 `keep_clear` zone, marked red on the floor. Going from `room_2` to `room_3` is 12 m through the office but
 17 m through the hall and `corridor_1`, so a planner is tempted to break the privacy rule. The node and zone
@@ -506,7 +506,7 @@ parks at `door_A`, `restricted_target` routes through `office_1`). `robot_a` sta
                                                                           room_3_s (robot_d)
 ```
 
-**`aisle_bypass`**: `narrow_aisle` plus a loop. The same one-lane `aisle` joins the rooms, and a 1.6 m wide
+**`aisle_bypass`**: `narrow_aisle` plus a loop. The one-lane `aisle` (0.9 m here; `narrow_aisle`'s is 0.8 m) joins the rooms, and a 1.8 m wide
 `bypass` corridor (two robots can pass each other) goes round it to the north. Room to room is 12 m
 through the aisle and 21.6 m round the bypass, so a robot that finds the aisle taken or blocked can wait or
 take the long way. `robot_b` starts at `room_e_s` here, so it is not parked on the bypass route.

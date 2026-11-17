@@ -14,7 +14,7 @@
   -1  +_______________________________+__________+               |
   -2                                              +_______________+
       0           4            6     8           12              16  => x
-  A, B, C, D: 1 m doorways (keep_clear zones). P: person_1. corridor_1 is 0.8 m wide (one robot).
+  A, B, C, D: 1 m doorways (keep_clear zones). P: person_1. corridor_1 is 0.9 m wide (one robot).
   room_2 to room_3 is 12 m through office_1 and 17 m through the hall and corridor_1.
   (XML comments cannot contain two dashes in a row, hence the underscores.)
 
@@ -23,8 +23,10 @@
 -->
 <sdf version="1.9">
   <world name="doorway">
-    <physics name="1ms" type="ignored">
-      <max_step_size>0.001</max_step_size>
+    <physics name="2ms" type="ignored">
+      <!-- 2 ms step: the Implementation Guide (Module 2 step 7) asks for 2 to 4 ms, plenty for slow
+           differential-drive robots and lighter on the CPU than Gazebo's 1 ms default. -->
+      <max_step_size>0.002</max_step_size>
       <real_time_factor>1.0</real_time_factor>
     </physics>
     <gravity>0 0 -9.8</gravity>
@@ -100,7 +102,7 @@
         <!-- Yellow floor marking for the one-lane corridor_1. -->
         <visual name="corridor_1_marking">
           <pose>10 0 0.001 0 0 0</pose>
-          <geometry><box><size>4 0.8 0.001</size></box></geometry>
+          <geometry><box><size>4 0.9 0.001</size></box></geometry>
           <material>
             <ambient>0.95 0.85 0.30 1</ambient>
             <diffuse>0.95 0.85 0.30 1</diffuse>
@@ -125,22 +127,22 @@
         <visual name="hall_north_2_v"><pose>4 1 0.5 0 0 0</pose><geometry><box><size>3 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
         <collision name="hall_north_3_c"><pose>9.275 1 0.5 0 0 0</pose><geometry><box><size>5.55 0.1 1</size></box></geometry></collision>
         <visual name="hall_north_3_v"><pose>9.275 1 0.5 0 0 0</pose><geometry><box><size>5.55 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
-        <!-- east end of the hall: opening into corridor_1 for y in [-0.4, 0.4] -->
+        <!-- east end of the hall: opening into corridor_1 for y in [-0.45, 0.45] -->
         <collision name="hall_east_s_c"><pose>8 -0.75 0.5 0 0 0</pose><geometry><box><size>0.1 0.6 1</size></box></geometry></collision>
         <visual name="hall_east_s_v"><pose>8 -0.75 0.5 0 0 0</pose><geometry><box><size>0.1 0.6 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
         <collision name="hall_east_n_c"><pose>8 0.75 0.5 0 0 0</pose><geometry><box><size>0.1 0.6 1</size></box></geometry></collision>
         <visual name="hall_east_n_v"><pose>8 0.75 0.5 0 0 0</pose><geometry><box><size>0.1 0.6 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
-        <!-- corridor_1 (narrow): x in [8, 12], y in [-0.4, 0.4] -->
-        <collision name="c1_south_c"><pose>10 -0.45 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry></collision>
-        <visual name="c1_south_v"><pose>10 -0.45 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
-        <collision name="c1_north_c"><pose>10 0.45 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry></collision>
-        <visual name="c1_north_v"><pose>10 0.45 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
+        <!-- corridor_1 (narrow): x in [8, 12], y in [-0.45, 0.45] -->
+        <collision name="c1_south_c"><pose>10 -0.5 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry></collision>
+        <visual name="c1_south_v"><pose>10 -0.5 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
+        <collision name="c1_north_c"><pose>10 0.5 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry></collision>
+        <visual name="c1_north_v"><pose>10 0.5 0.5 0 0 0</pose><geometry><box><size>4.1 0.1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
         <!-- room_2 | office_1 divider: door_D at y in [2, 3] -->
         <collision name="divider_s_c"><pose>4 1.5 0.5 0 0 0</pose><geometry><box><size>0.1 1 1</size></box></geometry></collision>
         <visual name="divider_s_v"><pose>4 1.5 0.5 0 0 0</pose><geometry><box><size>0.1 1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
         <collision name="divider_n_c"><pose>4 3.5 0.5 0 0 0</pose><geometry><box><size>0.1 1 1</size></box></geometry></collision>
         <visual name="divider_n_v"><pose>4 3.5 0.5 0 0 0</pose><geometry><box><size>0.1 1 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
-        <!-- office_1 | room_3 and room_3's west wall: corridor_1 opening y in [-0.4, 0.4], door_C at y in [2, 3] -->
+        <!-- office_1 | room_3 and room_3's west wall: corridor_1 opening y in [-0.45, 0.45], door_C at y in [2, 3] -->
         <collision name="r3_west_1_c"><pose>12 -1.25 0.5 0 0 0</pose><geometry><box><size>0.1 1.6 1</size></box></geometry></collision>
         <visual name="r3_west_1_v"><pose>12 -1.25 0.5 0 0 0</pose><geometry><box><size>0.1 1.6 1</size></box></geometry><material><ambient>0.15 0.18 0.22 1</ambient><diffuse>0.15 0.18 0.22 1</diffuse></material></visual>
         <collision name="r3_west_2_c"><pose>12 1.225 0.5 0 0 0</pose><geometry><box><size>0.1 1.55 1</size></box></geometry></collision>

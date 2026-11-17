@@ -44,23 +44,23 @@ zones:
   - id: aisle
     type: narrow
     capacity: 1
-    rect: {x_min: 2.0, x_max: 10.0, y_min: -0.4, y_max: 0.4}
-    description: One robot wide; two robots cannot pass each other inside it.
+    rect: {x_min: 2.0, x_max: 10.0, y_min: -0.45, y_max: 0.45}
+    description: One robot wide (0.9 m); two robots cannot pass each other inside it.
   - id: room_e
     type: room
     rect: {x_min: 10.0, x_max: 14.0, y_min: -2.0, y_max: 2.0}
   - id: bypass_w
     type: corridor
-    rect: {x_min: -0.8, x_max: 0.8, y_min: 2.0, y_max: 4.0}
-    description: Connector from room_w up to the bypass; 1.6 m wide.
+    rect: {x_min: -0.9, x_max: 0.9, y_min: 2.0, y_max: 3.9}
+    description: Connector from room_w up to the bypass; 1.8 m wide.
   - id: bypass
     type: corridor
-    rect: {x_min: -0.8, x_max: 12.8, y_min: 4.0, y_max: 5.6}
-    description: Two-lane corridor round the aisle; 1.6 m wide, robots can pass each other.
+    rect: {x_min: -0.9, x_max: 12.9, y_min: 3.9, y_max: 5.7}
+    description: Two-lane corridor round the aisle; 1.8 m wide, robots can pass each other.
   - id: bypass_e
     type: corridor
-    rect: {x_min: 11.2, x_max: 12.8, y_min: 2.0, y_max: 4.0}
-    description: Connector from the bypass down to room_e; 1.6 m wide.
+    rect: {x_min: 11.1, x_max: 12.9, y_min: 2.0, y_max: 3.9}
+    description: Connector from the bypass down to room_e; 1.8 m wide.
 
 # Spawn slots in order: robot_a, robot_b, robot_c, robot_d. yaw [rad]: 0 faces east (+x).
 # robot_b starts at room_e_s (not room_e_n as in narrow_aisle) so it is not parked on the bypass route.

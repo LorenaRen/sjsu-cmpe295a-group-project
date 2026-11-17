@@ -16,7 +16,10 @@ from mrs_sim.world_map import ACTOR_TYPES, WorldMap, list_worlds, load_world_map
 
 WORLDS = list_worlds()
 NODE_CLEARANCE = 0.30  # [m] robot footprint radius: a robot parked on a node must not touch a wall
-EDGE_CLEARANCE = 0.20  # [m] robot half width: driving an edge must not scrape a wall
+EDGE_CLEARANCE = 0.40  # [m] Implementation Guide, Module 2 step 2: every edge stays at least 0.4 m from walls
+ACTOR_EDGE_CLEARANCE = 0.20  # [m] robot half width: a robot driving an edge passes beside an actor
+NARROW_WIDTH = 0.90  # [m] Implementation Guide, Module 2 step 1: the narrow passage is 0.9 m (one robot)
+CORRIDOR_WIDTH = 1.80  # [m] Implementation Guide, Module 2 step 1: two-lane corridors are at least 1.8 m
 
 
 def _wall_boxes(sdf_path):
@@ -130,7 +133,7 @@ def test_actors_stand_clear(world):
             assert d >= r + NODE_CLEARANCE, f"actor {a.id} is {d:.2f} m from node {name}"
         for na, nb in wm.edges:
             d = _dist_to_segment(a.x, a.y, wm.nodes[na], wm.nodes[nb])
-            assert d >= r + EDGE_CLEARANCE, f"actor {a.id} is {d:.2f} m from edge {na}--{nb}"
+            assert d >= r + ACTOR_EDGE_CLEARANCE, f"actor {a.id} is {d:.2f} m from edge {na}--{nb}"
 
 
 # ---- narrow_aisle specifics ------------------------------------------------------------------
@@ -165,7 +168,8 @@ def test_doorway_layout():
     wm, _ = load_world_map("doorway")
     c1 = wm.zone("corridor_1")
     assert c1.type == "narrow" and c1.capacity == 1
-    assert c1.rect.y_max - c1.rect.y_min <= 2 * 0.40, "two 0.40 m robots must not fit side by side"
+    assert c1.rect.y_max - c1.rect.y_min == pytest.approx(NARROW_WIDTH)
+    assert wm.zone("corridor_2").rect.y_max - wm.zone("corridor_2").rect.y_min >= CORRIDOR_WIDTH
     assert wm.zone("office_1").type == "restricted"
     for door in ("door_A", "door_B", "door_C", "door_D"):
         assert wm.zone(door).type == "keep_clear"
@@ -214,9 +218,12 @@ def test_aisle_bypass_layout():
     wm, _ = load_world_map("aisle_bypass")
     aisle = wm.zone("aisle")
     assert aisle.type == "narrow" and aisle.capacity == 1
+    assert aisle.rect.y_max - aisle.rect.y_min == pytest.approx(NARROW_WIDTH)
     bypass = wm.zone("bypass")
     assert bypass.capacity is None
-    assert bypass.rect.y_max - bypass.rect.y_min >= 2 * 0.40 + 0.4, "two robots must pass in the bypass"
+    for z in ("bypass_w", "bypass", "bypass_e"):
+        r = wm.zone(z).rect
+        assert min(r.x_max - r.x_min, r.y_max - r.y_min) >= CORRIDOR_WIDTH, f"{z}: two robots must pass"
     poses = wm.spawn_poses(N.robot_ids(2))
     assert poses["robot_a"].x < aisle.rect.x_min < aisle.rect.x_max < poses["robot_b"].x
 

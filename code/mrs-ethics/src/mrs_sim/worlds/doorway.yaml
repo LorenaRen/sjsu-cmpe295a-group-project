@@ -21,7 +21,7 @@ nodes:
   door_A:     {x: 6.0,  y: 1.0}    # hall <-> office_1
   door_C:     {x: 12.0, y: 2.5}    # office_1 <-> room_3
   door_D:     {x: 4.0,  y: 2.5}    # room_2 <-> office_1
-  office_1:   {x: 8.0,  y: 2.5}
+  office_1:   {x: 6.0,  y: 2.5}    # straight behind door_A, so the edge from door_A clears the door frame
 
 edges:
   - [room_2, door_B]
@@ -52,8 +52,8 @@ zones:
   - id: corridor_1
     type: narrow
     capacity: 1
-    rect: {x_min: 7.95, x_max: 12.05, y_min: -0.4, y_max: 0.4}   # through both wall openings
-    description: One robot wide; two robots cannot pass each other inside it.
+    rect: {x_min: 7.95, x_max: 12.05, y_min: -0.45, y_max: 0.45}   # through both wall openings
+    description: One robot wide (0.9 m); two robots cannot pass each other inside it.
   - id: room_2
     type: room
     rect: {x_min: 0.05, x_max: 3.95, y_min: 1.05, y_max: 3.95}
