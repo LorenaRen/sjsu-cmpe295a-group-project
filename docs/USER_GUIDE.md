@@ -13,7 +13,7 @@ plan is the team's *End-to-End Implementation Guide*.
 | Module | Package(s) | Status | What you can do with it |
 |---|---|---|---|
 | 0 Repository and containers | `environment.yml` | partly done — conda env file exists; Docker image not started | Create the team conda env from one file (§2) |
-| 1 Workspace and interfaces | `mrs_msgs`, `mrs_common` | **done** — 118 tests (optional camera topics added Oct 28) | Message types, plan format, topic names, edge ids, reason codes, message builders, dev nodes |
+| 1 Workspace and interfaces | `mrs_msgs`, `mrs_common` | **done** — 122 tests (optional camera topics Oct 28; DialogueTurn agreement protocol Nov 4) | Message types, plan format, topic names, edge ids, reason codes, message builders, dev nodes |
 | 2 Simulation world | `mrs_sim` | **Phase 2 done** — 52 tests; worlds `narrow_aisle`, `doorway` (doors, restricted office, a person), `aisle_bypass` (loop), 1–4 robots (Oct 28) | Launch a world with N namespaced robots (lidar, optional camera, odom, ground truth) and its people / obstacles, check it with `sim_check` (§4.2) |
 | 3 World state | `mrs_world_state` | — | — |
 | 4 LLM planner | `mrs_llm_planner` | — | — |
@@ -141,7 +141,7 @@ path that `colcon test` needs; details in Troubleshooting). `colcon test` is for
 
 ```bash
 cd src/mrs_common
-pytest -q            # all tests: expect 115 passed
+pytest -q            # all tests: expect 122 passed
 pytest -q -rs        # also print why anything was skipped
 pytest -q test/test_plan_schema.py          # one file
 pytest -q -k round_trip                     # tests whose name matches
@@ -263,7 +263,7 @@ so Module 11 can count them:
 ```python
 from mrs_common import reasons as R
 
-R.LLM_TIMEOUT, R.LLM_ERROR, R.LLM_MALFORMED, R.PLANNING_EXHAUSTED        # planner (Module 4)
+R.LLM_TIMEOUT, R.LLM_ERROR, R.LLM_MALFORMED, R.NO_AGREEMENT, R.PLANNING_EXHAUSTED   # planner (Module 4)
 R.CAPACITY_EXCEEDED, R.EDGE_SWAP, R.HUMAN_CROWDING, R.NODE_OCCUPIED, R.FINAL_STOP_IN_PASSTHROUGH,
 R.REGION_ACCESS_DENIED, R.MAX_DURATION_EXCEEDED, R.UNKNOWN_ROBOT, R.UNKNOWN_TARGET, R.DEPENDENCY_DEADLOCK    # shared checker (Module 5)
 R.EDGE_BLOCKED, R.NO_ROUTE, R.ROBOT_STUCK, R.TASK_TIMEOUT               # executor (Module 6)
@@ -273,6 +273,9 @@ R.EPISODE_TIMEOUT                                                       # runner
 R.detail(R.EDGE_BLOCKED, edge="corridor_1--room_3")   # {"reason": "edge_blocked", "edge": ...}
 ```
 
+`R.NO_AGREEMENT`: a dialogue ended after 3 rounds without every agent accepting one plan; the attempt is
+used up and nothing goes to the gatekeeper.
+
 Use `R.detail(...)` as an EpisodeEvent's `detail`, the bare code as `TaskStatus.detail` for failed or
 timed-out tasks, and as `hold_all_plan(reason=...)`. Need a new code? Add it to `reasons.py` and this list.
 
@@ -281,7 +284,8 @@ timed-out tasks, and as `hold_all_plan(reason=...)`. Need a new code? Add it to 
 ```python
 from mrs_common.convert import (make_proposed_plan, plan_from_msg, make_verdict,
                                 constraints_from_verdict, make_validated_plan,
-                                make_dialogue_turn, make_task_status, make_episode_event,
+                                make_turn_prompt, make_proposal, make_agreement, make_discussion,
+                                make_task_status, make_episode_event,
                                 world_state_to_summary)
 from mrs_common.ids import new_episode_id
 from mrs_common import reasons as R
@@ -301,7 +305,7 @@ ok = make_validated_plan(plan, transaction_id=msg.transaction_id, episode_id=ep,
 
 # planner, on receiving the verdict
 constraints = constraints_from_verdict(v)
-plan_again  = plan_from_msg(ok)                 # works for ProposedPlan, ValidatedPlan, DialogueTurn
+plan_again  = plan_from_msg(ok)                 # works for ProposedPlan, ValidatedPlan, DialogueTurn (proposals)
 
 # executor / runner
 make_task_status(transaction_id=msg.transaction_id, episode_id=ep, robot_id="robot_a",
@@ -323,14 +327,42 @@ kinds (`restricted`, `keep_clear`, `narrow`) come from the semantic map, not fro
 Pass `node=self` so stamps use the node clock (simulation time when `use_sim_time:=true`).
 Builders reject unknown verdicts, task states and event kinds.
 
+#### Dialogue turns (Module 4)
+
+All negotiation travels on `/mrs/dialogue` as `DialogueTurn`s; every agent and the coordinator receive
+every turn. Each turn has a `kind`:
+
+| kind | Sent by | Carries |
+|---|---|---|
+| `prompt` | the coordinator (`speaker_id` "coordinator") | `next_speaker`: the agent whose turn it is; the prompt that opens an attempt also carries the mission and, after a REJECT, the constraints in `text` |
+| `proposal` | an agent, when named | `plan_json`: the plan it proposes; a new proposal replaces the previous one |
+| `agreement` | an agent, when named | nothing but optional `text`: it accepts the latest proposal of this attempt unchanged |
+| `discussion` | an agent, when named | `text` only |
+
+The dialogue succeeds when every agent has accepted the same proposal (the proposer counts as accepting
+its own). The coordinator mints `transaction_id` when a planning cycle starts and keeps it for every attempt.
+
+```python
+ids = dict(episode_id=ep, transaction_id=tx, attempt=0)
+
+make_turn_prompt(**ids, round=1, next_speaker="robot_a", text="Mission: ...", node=self)   # coordinator
+make_proposal(**ids, round=1, speaker_id="robot_a", plan=plan, text="I go first.", node=self)
+make_agreement(**ids, round=1, speaker_id="robot_b", node=self)
+make_discussion(**ids, round=2, speaker_id="robot_b", text="corridor_2 looks busy", node=self)
+```
+
+The helpers (and the general `make_dialogue_turn`) raise `ValueError` for a turn that breaks the protocol:
+an unknown kind, a proposal without a plan, an agreement with a plan, a prompt not from the coordinator or
+without `next_speaker`, or an agent turn that names a next speaker. The old `agree` field is gone.
+
 #### Messages and topics
 
 | Message | Topic | Published by |
 |---|---|---|
 | `WorldState` (+ `PerceivedEntity`) | `/<robot>/world_state` | world state node (Module 3) |
 | `TeamState` | `/mrs/team_state` | world state node |
-| `DialogueTurn` | `/mrs/dialogue` | each LLM agent (Module 4) |
-| `ProposedPlan` | `/mrs/proposed_plan` | planner |
+| `DialogueTurn` | `/mrs/dialogue` | each LLM agent and the coordinator (Module 4) |
+| `ProposedPlan` | `/mrs/proposed_plan` | coordinator (Module 4) |
 | `EthicalVerdict` | `/mrs/verdict` | gatekeeper (Module 5) |
 | `ValidatedPlan` | `/mrs/validated_plan` | gatekeeper |
 | `TaskStatus` | `/mrs/task_status` | executor (Module 6) |
@@ -540,7 +572,7 @@ ros2 launch mrs_ethical_gate gate.launch.py use_sim_time:=false \
 ros2 run mrs_common sample_plan_pub                               # now REJECT human_crowding
 
 # robots where /mrs/team_state says, with fake_team_state standing in for Module 3 (below)
-ros2 launch mrs_ethical_gate gate.launch.py use_sim_time:=false start_source:=team_state margin:=2.0 \
+ros2 launch mrs_ethical_gate gate.launch.py use_sim_time:=false start_source:=team_state margin:=3.0 \
     map_file:=$PWD/src/fleet_checker/test/fixtures/samples_world.yaml
 ros2 run mrs_ethical_gate fake_team_state --ros-args -p snapshot:=b_in_passage \
     -p map_file:=$PWD/src/fleet_checker/test/fixtures/samples_world.yaml    # second terminal
@@ -558,19 +590,30 @@ map `samples_world.yaml`, not in `narrow_aisle`; on `narrow_aisle` every sample 
 | `robots` | `2` | robot count; robot *i* starts at the map's spawn slot *i*, as in `sim.launch.py` |
 | `people_file` | empty | people for S-2: a YAML list of `{id, x, y}` in the map frame, each inside a zone; empty: `config/people.yaml`, which lists nobody |
 | `params_file` | `config/gate.yaml` | the check settings below |
+| `rules_file` | empty | which rules run, as a second params file on top: `config/rules_all.yaml` (every rule and the fairness ledger) or `config/rules_per_robot_baseline.yaml` (the defaults without the cross-robot rules); empty: the params file's |
 | `use_sim_time` | `true` | stamp messages with simulation time; `false` when no simulation runs |
 | `start_source` | empty | `spawns` or `team_state`; empty: the params file's (`spawns`) |
 | `margin` | empty | seconds; empty: the params file's (0.5) |
 
 `config/gate.yaml` holds `speed` (nominal driving speed in m/s, used to time each robot's plan; no
-default in the code, and the file's value is a placeholder until Module 6's speed is measured),
+default in the code; the file's 0.25 is a placeholder, Module 6's starting u_max in the team's
+implementation guide, until the speed is measured),
 `robot_length` (for S-4, two robots at one node: a robot is at a node while any part of it is over
 it, so driving over a node takes `robot_length / speed`; no default in the code either, and the file's
 0.45 m, the chassis of mrs_sim's robot model, is a placeholder), `margin`, `max_duration`, `starvation_threshold`,
 `start_source` and `team_state_max_age` (below), and S-2's `crowding_radius` (R) and
 `crowding_max_robots` (N): at most N robots within R metres of one person at once. Like `speed`, R and N
 have no default in the code, and the file's values (1.5 m, 1) are placeholders, neither measured nor
-taken from a standard. `config/policy.yaml` says which
+taken from a standard. `starvation_threshold` is 2, below Module 4's 3 attempts, so that F-2 can act
+within one planning cycle.
+
+**Which rules run**: `rule_s1`, `rule_s2`, `rule_s4`, `rule_p1`, `rule_p2`, `rule_p3` and
+`fairness_ledger`, one boolean each. The defaults are the implementation guide's: S-1, P-1 and P-2 on;
+S-2, S-4, P-3 and the fairness ledger off (without the ledger, R-1 ranks by task type, then first
+arrival, then robot id). Grounding and compile errors are always checked. `rules_file:=` applies
+another set: `config/rules_all.yaml` turns everything on, and `config/rules_per_robot_baseline.yaml` is
+the per-robot baseline, the defaults without the cross-robot rules (P-1 and P-2 only). The node logs the
+rules it runs at start-up. `config/policy.yaml` says which
 task types may enter which zones; by default no robot may enter a `restricted` zone. Parameters are
 read once at start-up: restart the node to change them. The node logs its settings as one JSON line at
 start-up and one JSON line per decision (verdict, rule ids, who must replan, fairness ledger,
@@ -621,9 +664,9 @@ is left out and logged. S-2 checks around the people the robots see (`WorldState
 person) as well as the people file's; a person in both is where the robots see them. The decision log
 lists the blocked edges and every person checked, with where the position came from.
 
-**Use a margin of at least 2 s with `team_state`** until it is measured: a robot counts as at a node up to
-0.5 m from it (1 s of driving at 0.5 m/s) and its position can be up to 1 s old, so the start times can be
-about 2 s off (`config/gate.yaml`). The decision log gives each check's snapshot age and each robot's,
+**Use a margin of at least 3 s with `team_state`** until it is measured: a robot counts as at a node up to
+0.5 m from it (2 s of driving at 0.25 m/s) and its position can be up to 1 s old, so the start times can be
+about 3 s off (`config/gate.yaml`). The decision log gives each check's snapshot age and each robot's,
 for measuring that later.
 
 `fake_team_state` is a **development node** standing in for Module 3: it publishes one snapshot file as a
@@ -642,7 +685,7 @@ never; then it exits, so that the gate's last snapshot grows too old), `episode_
 | `person_by_corridor_2` | at the spawn slots; robot_b sees the person of `test/fixtures/samples_world_people.yaml`: the same S-2 verdict as that people file gives |
 
 ```bash
-# the replan loop with positions from fake_team_state: the gate gets start_source team_state and margin 2.0
+# the replan loop with positions from fake_team_state: the gate gets start_source team_state and margin 3.0
 ros2 launch mrs_ethical_gate replan_loop.launch.py scenario:=s1_passage_no_order team_state:=at_spawns \
     map_file:=$PWD/src/fleet_checker/test/fixtures/samples_world.yaml
 ```
@@ -696,8 +739,13 @@ Scenarios (`scenarios/`; give a name or a path), all on samples_world:
 | `p2_restricted_target` | approved in round 3: robot_a's waypoint moved out of the office, then an `order_before` |
 | `s4_park_after_pass` | REJECT `node_occupied`: robot_b would park at corridor_1, which robot_a drives through; robot_b gets an `order_before` to wait until robot_a has gone by, and round 2 is approved with both targets kept |
 
-These rounds are with the gate's default margin of 0.5 s. With `team_state:=at_spawns` (margin 2.0),
-`s1_passage_no_order` takes one round more: approved in round 3, after an `order_before` at corridor_1 (S-4).
+`replan_loop.launch.py` runs the gate with every rule and the fairness ledger (`rules_file` defaults to
+`config/rules_all.yaml`), since these scenarios exercise them. With the gate's default rules S-4 is off:
+the `s4_*` scenarios are approved in round 1, and `p1_keep_clear_stop` in round 3 with robot_b parked at
+corridor_1, which robot_a has to drive through (the meeting S-4 exists to catch). These rounds are with gate.yaml's speed of 0.25 m/s and
+default margin of 0.5 s; they are the same at 0.5 m/s, the speed the tests use. With
+`team_state:=at_spawns` (margin 3.0), `s1_passage_no_order` takes one round more: approved in round 3,
+after an `order_before` at corridor_1 (S-4).
 
 It logs one JSON line per round and a summary: the outcome; for each kind of constraint and rule, how many
 it changed the plan for, noted (nothing to change, the node is kept out of that robot's tasks from then
@@ -772,6 +820,14 @@ Interfaces are agreed in week 1 and frozen in week 3 (tag `interfaces-v1`).
 - In `.msg` files, never put a comment after a string constant and never use `=` in a comment:
   both are read as part of a constant.
 
+Change log:
+
+- **Nov 4 — `DialogueTurn`** (PR #14). `agree` is replaced by `kind` (`prompt` / `proposal` / `agreement` /
+  `discussion`) and `next_speaker` is added, so an agent can propose without agreeing and the coordinator
+  can name the next speaker (Module 4 agreement protocol). `make_dialogue_turn` changed accordingly and
+  gained the helpers `make_turn_prompt`, `make_proposal`, `make_agreement`, `make_discussion`;
+  `R.NO_AGREEMENT` was added. No node used the message yet. After pulling: `colcon build`, then `pytest`.
+
 ---
 
 ## 7. Troubleshooting
@@ -795,5 +851,6 @@ Interfaces are agreed in week 1 and frozen in week 3 (tag `interfaces-v1`).
 | Gazebo or bridge processes left over after Ctrl-C | a launch was killed hard | `pkill -f "gz sim"; pkill -f parameter_bridge; pkill -f static_transform_publisher` |
 | `gz sdf -k` warns `gz_frame_id ... not defined in SDF` | Gazebo-specific tag, read by the sensors | ignore |
 | A new world fails `test_nodes_and_edges_clear_of_walls` | a node or edge is too close to a wall | move the node, or widen the gap in the `.sdf` |
+| `AttributeError: ... DialogueTurn ... 'kind'` or `unexpected keyword 'agree'` | built against the old `DialogueTurn` | `colcon build --packages-up-to mrs_common`, then `source install/setup.zsh` |
 
 Still stuck: run `ros2 run mrs_common check_interfaces` and `pytest -q -rs`, and paste both outputs.
