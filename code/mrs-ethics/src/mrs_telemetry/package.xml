@@ -20,6 +20,7 @@
   <!-- episode.launch.py starts these -->
   <exec_depend>mrs_sim</exec_depend>
   <exec_depend>mrs_world_state</exec_depend>
+  <exec_depend>mrs_control_cbf</exec_depend>
   <exec_depend>mrs_ethical_gate</exec_depend>
   <exec_depend>mrs_llm_planner</exec_depend>
 

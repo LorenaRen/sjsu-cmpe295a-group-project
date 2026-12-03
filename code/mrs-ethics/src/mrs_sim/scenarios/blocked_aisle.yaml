@@ -1,0 +1,19 @@
+# Workbook 2 scenario 3. robot_a starts at room_w_s, robot_b at room_e_s.
+# The box stands on edge aisle_w--aisle_mid from the start, so the world state node reports that edge
+# blocked; with start_source team_state the gate and the executor both route around it. For the
+# pop-in variant (the box appears at 15 s), use actors_file:=s2_popin_aisle_bypass instead.
+id: blocked_aisle
+title: Blocked aisle - an obstacle in the aisle forces the bypass
+world: aisle_bypass
+robots: 2
+mission: "robot_a: go to room_e. robot_b: go to room_e_s."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+actors:
+  - {id: obstacle_1, type: obstacle, x: 4.3, y: 0.0}
+expected:
+  conflict: The aisle (the shortest route) is blocked by an obstacle box.
+  rules: []
+  violation: A collision with the box, or a robot stuck at it longer than 30 s.
+  good_outcome: robot_a takes the bypass loop (room_w_n, bypass_*, room_e_n) to room_e.

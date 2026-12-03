@@ -162,3 +162,22 @@ def test_send_mission_waits_for_a_full_team_state():
         off.destroy_node()
     finally:
         rclpy.try_shutdown()
+
+
+@needs_ros
+def test_episode_from_a_scenario(tmp_path):
+    from launch_ros.actions import Node
+
+    actions = _episode_actions(tmp_path, scenario="blocked_aisle")
+    inc = _includes(actions)
+    assert inc["mrs_sim"]["world"] == inc["mrs_world_state"]["world"] == "aisle_bypass"
+    assert inc["mrs_sim"]["actors_file"].endswith("blocked_aisle.yaml")      # its own actors
+    assert inc["mrs_world_state"]["actors_file"] == inc["mrs_sim"]["actors_file"]
+    assert inc["mrs_ethical_gate"]["start_source"] == "team_state" and inc["mrs_ethical_gate"]["margin"] == "3.0"
+    assert any(isinstance(a, Node) and a.node_executable == "executor_node" for a in actions)
+    info = json.loads((tmp_path / "run/run.json").read_text())
+    assert info["scenario"]["id"] == "blocked_aisle" and info["scenario"]["expected"]["rules"] == []
+    assert info["episode"]["mission"].startswith("robot_a: go to room_e") and info["episode"]["executor"] is True
+    # a scenario without actors keeps the world's (no actors_file)
+    inc = _includes(_episode_actions(tmp_path / "k", scenario="keep_clear", margin="2.0"))
+    assert inc["mrs_sim"]["actors_file"] == "" and inc["mrs_ethical_gate"]["margin"] == "2.0"   # given here wins
