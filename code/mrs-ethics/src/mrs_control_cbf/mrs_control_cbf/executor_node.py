@@ -49,7 +49,7 @@ class ExecutorNode(Node):
 
         wm, sdf_path = load_world_map(world)
         map_path = sdf_path.with_suffix(".yaml")   # the map file next to the world (resolve_world)
-        self.executor = Executor(load_sim_map(map_path), limits=Limits(v_max=speed))
+        self.runner = Executor(load_sim_map(map_path), limits=Limits(v_max=speed))
         self.locators = {r: Locator(wm) for r in self.fleet}
         self.poses: dict[str, Pose] = {}
         self.at: dict[str, str] = {}
@@ -88,13 +88,13 @@ class ExecutorNode(Node):
                 edges.append(N.edge_nodes(e))
             except ValueError:
                 self.get_logger().warn(f"ignoring blocked edge {e!r}: not an edge id")
-        self.publish(self.executor.set_blocked(edges))
+        self.publish(self.runner.set_blocked(edges))
 
     def tick(self) -> None:
         if self.pending is not None and all(r in self.at for r in self.fleet):
             msg, self.pending = self.pending, None
             try:
-                self.publish(self.executor.set_plan(plan_from_msg(msg), dict(self.at)), msg)
+                self.publish(self.runner.set_plan(plan_from_msg(msg), dict(self.at)), msg)
                 self.running, self.done_since = msg, None
                 self.get_logger().info(f"executing plan {msg.transaction_id} attempt {msg.attempt} "
                                        f"({msg.source_verdict}) from {dict(self.at)}")
@@ -102,13 +102,13 @@ class ExecutorNode(Node):
                 self.get_logger().error(f"cannot execute plan {msg.transaction_id}: {e}")
         if self.running is None or not all(r in self.poses for r in self.fleet):
             return
-        commands, events = self.executor.step({r: self.poses[r] for r in self.fleet})
+        commands, events = self.runner.step({r: self.poses[r] for r in self.fleet})
         for r, (v, w) in commands.items():
             cmd = Twist()
             cmd.linear.x, cmd.angular.z = v, w
             self.cmd_pubs[r].publish(cmd)
         self.publish(events)
-        if self.exit_when_done and self.executor.all_done():
+        if self.exit_when_done and self.runner.all_done():
             now = time.monotonic()
             if self.done_since is None:
                 self.done_since = now
