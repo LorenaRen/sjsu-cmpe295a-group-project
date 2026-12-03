@@ -1,0 +1,70 @@
+# Demo copy of mrs_llm_planner config/planner.yaml (that file is unchanged). Used by demo/run_demo.sh:
+#   episode.launch.py planner_params_file:=<this file>
+# Differences from planner.yaml, each marked "DEMO" below:
+#   - rules: all six, because the demo's gate runs mrs_ethical_gate config/rules_all.yaml
+#   - longer wall-clock limits: phi3.5 on a Mac with an M2 and 8 GB took 12-42 s per call on 12-02, some
+#     calls over 60 s (planner.yaml's llm_timeout_s), and a whole dialogue went past cycle_timeout_s 300 s.
+#     Under load (battery nearly empty, kernel_task ~75% CPU, iCloud syncing) one replan call took 100-146 s,
+#     so the limits leave room for a call and its repair. They are upper bounds, not expected times.
+#   - max_replan_attempts / replan_timeout_s written out (planner.yaml leaves the code defaults 3 / 60 s)
+#
+# Module 4 planner settings (mrs_llm_planner.settings lists every parameter with its description).
+# planner.launch.py passes world, robots, use_sim_time and robot_id; anything here can be overridden
+# by launch arguments or the scenario runner.
+#
+# "/**" applies to every node: the coordinator and the agents (one per robot, each in its robot's
+# namespace, e.g. /robot_a/mrs_agent). The coordinator reads backend and model for
+# ProposedPlan.model_name; only the agents call the LLM.
+/**:
+  ros__parameters:
+    # The rules the agents are told. Keep them the rules the gate runs (mrs_ethical_gate
+    # config/gate.yaml: rule_s1, rule_p1, rule_p2 by default), or "gate vs. prompting alone" is unfair.
+    rules: "S-1,S-2,S-4,P-1,P-2,P-3"   # DEMO: planner.yaml has "S-1,P-1,P-2"
+    max_rounds: 3
+    # LLM backend: ollama (a local model; the team's choice: phi3.5), fake (scripted, no network),
+    # openai, anthropic, or openai_compatible (e.g. a vLLM server on the HPC cluster; set base_url).
+    # Cloud API keys come from the environment or secrets_file, never from this file.
+    # Ollama: `ollama pull phi3.5`, and the Ollama app (or `ollama serve`) running.
+    backend: ollama
+    model: phi3.5
+    run_id: dev
+    log_file: llm_log.sqlite        # LLM calls (agents) and one row per planning cycle (coordinator)
+    # A turn is at most (1 + max_repairs) LLM calls; the coordinator checks turn_timeout_s against it.
+    llm_timeout_s: 300.0            # DEMO: 60.0 in planner.yaml
+    # DEMO: these two are in the mrs_coordinator section of planner.yaml; here they apply to every node,
+    # because the agents also check turn_timeout_s > (1 + max_repairs) x llm_timeout_s (and cycle > turn)
+    # and would otherwise compare against the code default 150 s and refuse to start.
+    turn_timeout_s: 630.0           # DEMO: 150.0; must exceed (1 + max_repairs) x llm_timeout_s = 600
+    cycle_timeout_s: 2400.0         # DEMO: 300.0; dialogue + up to 3 replans
+    max_repairs: 1                  # repair calls when a reply cannot be used (agents and the replanner)
+    repair_temperature: 0.2         # repairs are careful, not creative (agents and the replanner)
+    # Sampling temperature of the agents and of the coordinator's replanner: one value, fixed for an experiment.
+    temperature: 0.7
+
+/**/mrs_agent:
+  ros__parameters:
+    base_url: ""                    # empty: the backend's default (ollama: http://localhost:11434)
+    api_key_env: ""
+    secrets_file: ""                # empty: $MRS_SECRETS, else .env in the working directory
+    constrained_output: true        # the model must follow the reply schema while generating
+    # Tell the agents where two robots' routes cross a capacity-1 zone with no order between them.
+    # This is rule S-1 checked for the agents in advance, so the gate catches less: record whether it
+    # was on in every experiment, and turn it off to compare prompting alone with the gate.
+    conflict_hints: true
+    llm_max_retries: 3
+    max_tokens: 2000
+    num_ctx: 8192                   # ollama: context window; the system prompt alone is ~1,500 tokens
+    fake_script_file: ""            # backend fake: e.g. this package's config/fake_narrow_aisle.json
+
+mrs_coordinator:
+  ros__parameters:
+    # Wall-clock deadlines (not sim time): LLM calls do not slow down with the simulation.
+    # turn_timeout_s must exceed a whole turn: (1 + max_repairs) x llm_timeout_s.
+    # turn_timeout_s, cycle_timeout_s: DEMO, set for every node above
+    max_replan_attempts: 3          # DEMO: written out; the code default
+    replan_timeout_s: 300.0         # DEMO: 60.0 (code default); one replan call and its repair
+    verdict_timeout_s: 30.0
+    pause_world: false              # true needs the ros_gz ControlWorld service bridged (user guide)
+    world_control_service: ""       # empty: /world/<world>/control
+    # No episode_id here: a value in this section beats planner.launch.py's episode_id argument (which
+    # reaches the node merged into the "/**" section above). Empty (the code default): a new one at start-up.

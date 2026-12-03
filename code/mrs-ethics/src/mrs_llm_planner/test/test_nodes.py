@@ -73,7 +73,7 @@ def test_scripted_swap_approved(tmp_path):
         ex = SingleThreadedExecutor()
         for n in nodes:
             ex.add_node(n)
-        mission.publish(String(data="robot_a: go to the east room. robot_b: go to the west room."))
+        mission.publish(String(data="robot_a: go to room_e. robot_b: go to room_w."))
         end = time.monotonic() + 20.0
         while time.monotonic() < end and not seen["validated"]:
             ex.spin_once(timeout_sec=0.1)
