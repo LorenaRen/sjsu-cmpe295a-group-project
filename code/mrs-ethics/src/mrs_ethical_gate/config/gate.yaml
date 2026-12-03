@@ -29,7 +29,7 @@ mrs_ethical_gate:
     # scenarios use) or config/rules_per_robot_baseline.yaml (these, without the cross-robot rules).
     rule_s1: true             # zone capacity, with head-on swaps; R-1 picks who gives way
     rule_s2: false            # robots crowding a person
-    rule_s4: false            # node occupancy
+    rule_s4: true             # node occupancy (on: with the executor, robots really drive, and a plan that sends one robot to where another stands collides)
     rule_p1: true             # no final stop in a passthrough zone
     rule_p2: true             # region access (policy.yaml)
     rule_p3: false            # longest plan (max_duration)

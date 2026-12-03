@@ -669,8 +669,10 @@ taken from a standard. `starvation_threshold` is 2, so that F-2 can act within o
 now replans after a REJECT (§4.5), so with `fairness_ledger` on, F-2 can act from the second attempt.
 
 **Which rules run**: `rule_s1`, `rule_s2`, `rule_s4`, `rule_p1`, `rule_p2`, `rule_p3` and
-`fairness_ledger`, one boolean each. The defaults are the implementation guide's: S-1, P-1 and P-2 on;
-S-2, S-4, P-3 and the fairness ledger off (without the ledger, R-1 ranks by task type, then first
+`fairness_ledger`, one boolean each. The defaults are the implementation guide's plus S-4: S-1, S-4,
+P-1 and P-2 on; S-2, P-3 and the fairness ledger off. S-4 is on because the executor (Module 6) drives
+the approved plan: without it, a plan that sends one robot onto the node another stands on is approved
+and the robots collide (the planner's `rules` include S-4 to match) (without the ledger, R-1 ranks by task type, then first
 arrival, then robot id). Grounding and compile errors are always checked. `rules_file:=` applies
 another set: `config/rules_all.yaml` turns everything on, and `config/rules_per_robot_baseline.yaml` is
 the per-robot baseline, the defaults without the cross-robot rules (P-1 and P-2 only). The node logs the

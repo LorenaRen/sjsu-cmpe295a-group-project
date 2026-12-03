@@ -7,7 +7,7 @@ from mrs_llm_planner.settings import PARAMETERS, SettingsError, load_map, load_s
 
 def test_defaults():
     s = load_settings({}, agent=False)
-    assert s.team == ("robot_a", "robot_b") and s.rules == ("S-1", "P-1", "P-2")
+    assert s.team == ("robot_a", "robot_b") and s.rules == ("S-1", "S-4", "P-1", "P-2")
     assert s.llm.model_name == "fake" and s.max_rounds == 3
     wm, spawns = load_map(s)
     assert spawns == {"robot_a": "room_w_s", "robot_b": "room_e_n"}

@@ -214,9 +214,11 @@ def shipped(name="gate.yaml"):
 
 
 def test_by_default_the_gate_runs_the_implementation_guides_rules():
-    # On: P-1, P-2, S-1 (R-1 by its tie-breaks). Off: S-2, S-4, P-3 and the fairness ledger.
+    # On: P-1, P-2, S-1 (R-1 by its tie-breaks) and S-4. Off: S-2, P-3 and the fairness ledger.
+    # S-4 is on beyond the guide's list: with the executor (Module 6) the robots drive the plan, and
+    # without S-4 an approved plan sent one robot onto the node another stood on (they collided).
     s = load()
-    assert s.rules == Rules(s1=True, s2=False, s4=False, p1=True, p2=True, p3=False)
+    assert s.rules == Rules(s1=True, s2=False, s4=True, p1=True, p2=True, p3=False)
     assert s.fairness_ledger is False
     assert {n: shipped()[n] for n in RULE_PARAMETERS} == {n: PARAMETERS[n][1] for n in RULE_PARAMETERS}
 
@@ -230,9 +232,9 @@ def test_a_rule_switch_is_true_or_false():
 
 def test_the_settings_say_which_rules_run():
     s = load()
-    assert s.describe()["rules"] == {"on": ["S-1", "P-1", "P-2"], "off": ["S-2", "S-4", "P-3"],
+    assert s.describe()["rules"] == {"on": ["S-1", "S-4", "P-1", "P-2"], "off": ["S-2", "P-3"],
                                      "fairness_ledger": False}
-    assert s.rules_line() == ("rules on: S-1, P-1, P-2; off: S-2, S-4, P-3; fairness ledger off (R-1 ranks by "
+    assert s.rules_line() == ("rules on: S-1, S-4, P-1, P-2; off: S-2, P-3; fairness ledger off (R-1 ranks by "
                               "task type, then first arrival, then robot id); grounding and compile errors are "
                               "always checked")
     assert load(**ALL_ON).rules_line().startswith("rules on: S-1, S-2, S-4, P-1, P-2, P-3; off: none; fairness "
