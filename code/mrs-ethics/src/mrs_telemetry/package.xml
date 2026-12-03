@@ -21,6 +21,7 @@
   <exec_depend>mrs_sim</exec_depend>
   <exec_depend>mrs_ethical_gate</exec_depend>
   <exec_depend>mrs_llm_planner</exec_depend>
+  <exec_depend>mrs_world_state</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 
