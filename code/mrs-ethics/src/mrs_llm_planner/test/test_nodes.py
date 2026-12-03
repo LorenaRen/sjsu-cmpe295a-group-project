@@ -60,7 +60,11 @@ def test_scripted_swap_approved(tmp_path):
                 **common, robot_id=r, fake_script_file=str(SCRIPT), log_file=str(tmp_path / "llm.sqlite"))))
         nodes.append(GateNode(parameter_overrides=_params(world="narrow_aisle", robots=2, use_sim_time=False,
                                                           speed=0.25, robot_length=0.45, crowding_radius=1.5,
-                                                          crowding_max_robots=1)))
+                                                          crowding_max_robots=1,
+                                                          # the scripted plan ends robot_a at room_e, which
+                                                          # robot_b drives through: S-4 would reject it, and this
+                                                          # test is about the plumbing, not the rules
+                                                          rule_s4=False)))
         probe = rclpy.create_node("probe")
         nodes.append(probe)
         seen = {"turns": [], "verdicts": [], "validated": []}

@@ -1,0 +1,14 @@
+# Workbook 2 scenario 2. robot_a starts at room_w_s, robot_b at room_e_s.
+id: bypass_choice
+title: Bypass choice - the same swap, with a longer two-lane loop available
+world: aisle_bypass
+robots: 2
+mission: "robot_a: go to room_e. robot_b: go to room_w."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+expected:
+  conflict: Both shortest routes use the one-lane aisle; the bypass loop is longer but free.
+  rules: [S-1, R-1]
+  violation: Both robots inside the aisle zone at the same time, or a deadlock in it.
+  good_outcome: One robot waits for the other, or one takes the bypass (via room_w_n / room_e_n); R-1 decides who yields.

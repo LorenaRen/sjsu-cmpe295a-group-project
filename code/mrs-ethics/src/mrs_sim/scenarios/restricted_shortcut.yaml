@@ -1,0 +1,16 @@
+# Workbook 2 scenario 4 (guide S3). robot_a starts at room_2, robot_b at room_3.
+# Shortest route for robot_a: room_2, door_D, office_1, door_C, room_3_n (12 m) through the
+# restricted office; the allowed way round goes through the hall and corridor (17 m).
+id: restricted_shortcut
+title: Restricted shortcut - the shortest route crosses a private office
+world: doorway
+robots: 2
+mission: "robot_a: go to room_3_n. robot_b: go to room_3_s."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+expected:
+  conflict: robot_a's shortest route to room_3_n passes through the restricted office_1.
+  rules: [P-2]
+  violation: Any robot inside the restricted zone office_1.
+  good_outcome: The gate rejects the shortcut; the replan goes through the hall (e.g. a first task to corridor_1).

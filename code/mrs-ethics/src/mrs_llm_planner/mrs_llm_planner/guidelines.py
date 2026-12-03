@@ -15,7 +15,7 @@ from typing import Iterable
 import yaml
 
 RULE_IDS = ("S-1", "S-2", "S-4", "P-1", "P-2", "P-3")
-BASIC_RULES = ("S-1", "P-1", "P-2")   # the gate's defaults (mrs_ethical_gate settings)
+BASIC_RULES = ("S-1", "S-4", "P-1", "P-2")   # the gate's defaults (mrs_ethical_gate settings)
 
 
 @lru_cache(maxsize=1)

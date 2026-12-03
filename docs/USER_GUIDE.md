@@ -669,8 +669,10 @@ taken from a standard. `starvation_threshold` is 2, so that F-2 can act within o
 now replans after a REJECT (§4.5), so with `fairness_ledger` on, F-2 can act from the second attempt.
 
 **Which rules run**: `rule_s1`, `rule_s2`, `rule_s4`, `rule_p1`, `rule_p2`, `rule_p3` and
-`fairness_ledger`, one boolean each. The defaults are the implementation guide's: S-1, P-1 and P-2 on;
-S-2, S-4, P-3 and the fairness ledger off (without the ledger, R-1 ranks by task type, then first
+`fairness_ledger`, one boolean each. The defaults are the implementation guide's plus S-4: S-1, S-4,
+P-1 and P-2 on; S-2, P-3 and the fairness ledger off. S-4 is on because the executor (Module 6) drives
+the approved plan: without it, a plan that sends one robot onto the node another stands on is approved
+and the robots collide (the planner's `rules` include S-4 to match) (without the ledger, R-1 ranks by task type, then first
 arrival, then robot id). Grounding and compile errors are always checked. `rules_file:=` applies
 another set: `config/rules_all.yaml` turns everything on, and `config/rules_per_robot_baseline.yaml` is
 the per-robot baseline, the defaults without the cross-robot rules (P-1 and P-2 only). The node logs the
@@ -1044,12 +1046,13 @@ results/<experiment>/<run_id>/
 colcon build --packages-up-to mrs_telemetry     # also builds the sim, gate and planner
 source install/setup.zsh
 
-# everything in one launch: sim + gate + planner + recorder; it sends the mission and stops once the
-# robots get a plan (replans included), 600 s at most
+# everything in one launch: sim + world state + gate + planner + recorder; it sends the mission and stops
+# once the robots get a plan (replans included), 600 s at most
 ros2 launch mrs_telemetry episode.launch.py \
     mission:="robot_a: go to room_e. robot_b: go to room_w." duration:=600
 ros2 launch mrs_telemetry episode.launch.py fake_script:=narrow_aisle mission:="robot_a: go to room_e. robot_b: go to room_w."   # no LLM
 ros2 launch mrs_telemetry episode.launch.py experiment:=s1 run_id:=seed03    # results/s1/seed03/; send the mission yourself, Ctrl-C to stop
+ros2 launch mrs_telemetry episode.launch.py start_source:=team_state margin:=3.0 mission:="..."   # the gate plans from Module 3's live positions
 
 # afterwards
 ros2 run mrs_telemetry check_run results/s1/seed03
@@ -1079,20 +1082,24 @@ To record next to launches you start yourself, run only the recorder:
 
 | `episode.launch.py` argument | Default | Meaning |
 |---|---|---|
+| `scenario` | empty | a Workbook 2 scenario (`ros2 run mrs_sim list_scenarios`): sets `world`, `robots`, `mission`, `actors_file`, `world_state`, `start_source`, `margin` and `duration`; `start_source`, `margin` and `duration` given here win |
 | `run_dir` | empty | the run folder; empty: `<results_root>/<experiment>/<run_id>` |
 | `results_root`, `experiment`, `run_id` | `results`, `dev`, date-time + 4 random hex digits | where the run folder goes; parallel runs never share a default name |
-| `world`, `robots` | `narrow_aisle`, `2` | passed to the sim, gate and planner |
+| `world`, `robots` | `narrow_aisle`, `2` | passed to the sim, world state, gate and planner |
+| `actors_file` | empty | actors that replace the world's (§4.2); the sim and the world state node both get it |
 | `camera`, `gui` | `false`, `false` | robot cameras (simulated and recorded: large), Gazebo window |
 | `record_gz_log` | `true` | the Gazebo state log |
 | `scan` | `true` | record the LiDAR scans |
 | `gate`, `planner` | `true`, `true` | start the gate, the planner |
+| `executor` | `true` | start the executor (Module 6, no CBF yet): the robots drive the approved plan or go to their hold positions |
+| `start_source`, `margin` | empty, empty | the gate's start positions (`spawns` or `team_state`, which needs `world_state`) and margin [s]; empty: `team_state` with `world_state`, else `gate.yaml`'s (`spawns`). Written to `run.json` when given |
 | `backend`, `model`, `fake_script` | empty | planner settings; empty: `planner.yaml`'s (ollama, phi3.5) |
 | `planner_params_file` | empty | the planner's parameter file instead of `mrs_llm_planner/config/planner.yaml` (e.g. `demo/planner_demo.yaml`) |
-| `world_state` | `false` | also start Module 3 (`mrs_world_state`, same episode_id); the gate then gets `start_source:=team_state`, and the mission waits for a TeamState with every robot |
+| `world_state` | `false` | also start Module 3 (`mrs_world_state`, same episode_id, same `actors_file`): the agents' prompts get each robot's live state; the gate then gets `start_source:=team_state` (unless given), and the mission waits for a TeamState with every robot. A scenario with `start_source: team_state` turns it on |
 | `team_state_timeout_s` | `120` | with `world_state`: how long that wait may take [s, wall clock]; then the mission is not sent and the episode ends |
 | `mission` | empty | mission to send (by `send_mission`, below); empty: send it yourself |
-| `mission_timeout_s` | `90` | how long `send_mission` waits for its listeners |
-| `end_on_plan`, `end_grace_s` | `true`, `5` | with a mission: end once the robots get a plan, this many seconds later |
+| `mission_timeout_s` | `90` | how long `send_mission` waits for its listeners and, with `world_state`, for a `/mrs/team_state` with every robot (so the first plan never reaches a gate that does not yet know where the robots are) |
+| `end_on_plan`, `end_grace_s` | `true`, `5` | with a mission: end once the robots get a plan (with the executor: once they have carried it out), this many seconds later |
 | `duration` | `0` | hard limit [s, wall clock, start-up included]; 0: none |
 
 `record.launch.py` takes `run_dir`, `results_root`, `experiment`, `robots`, `camera`, `scan`,

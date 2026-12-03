@@ -53,7 +53,7 @@ PARAMETERS: dict[str, tuple[type, Any, str]] = {
     # are the team implementation guide's; config/rules_all.yaml turns everything on.
     "rule_s1": (bool, True, "S-1: zone capacity, with head-on swaps; R-1 picks who gives way"),
     "rule_s2": (bool, False, "S-2: robots crowding a person"),
-    "rule_s4": (bool, False, "S-4: node occupancy"),
+    "rule_s4": (bool, True, "S-4: node occupancy"),
     "rule_p1": (bool, True, "P-1: no final stop in a passthrough zone"),
     "rule_p2": (bool, True, "P-2: region access"),
     "rule_p3": (bool, False, "P-3: longest plan (max_duration)"),

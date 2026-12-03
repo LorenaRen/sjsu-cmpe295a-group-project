@@ -246,12 +246,12 @@ def test_with_no_rule_parameters_the_node_runs_the_guides_rules(ros):
     from fleet_checker.adapters.team_check import Rules
     executor, probe, gate = _start(rules=())
     try:
-        assert gate.session.rules == Rules(s1=True, s2=False, s4=False, p1=True, p2=True, p3=False)
+        assert gate.session.rules == Rules(s1=True, s2=False, s4=True, p1=True, p2=True, p3=False)
         assert gate.session.fairness_ledger is False
         both_at_room_3 = json.dumps({"assignments": [
             {"robot_id": r, "tasks": [{"task_id": t, "action": "hold_position", "target": "room_3", "priority": 1}]}
             for r, t in (("robot_a", "a1"), ("robot_b", "b1"))]})
         _, v = send(executor, probe, both_at_room_3)
-        assert v.verdict == "APPROVE"   # S-4 is off
+        assert v.verdict == "REJECT"    # S-4 is on: both robots end at room_3
     finally:
         _stop(executor, probe, gate)
