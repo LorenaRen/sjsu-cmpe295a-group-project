@@ -82,3 +82,83 @@ def test_telemetry_node_writes_events(tmp_path):
     types = [e["type"] for e in events]
     assert problems == [] and types[0] == "telemetry_start" and types[-1] == "telemetry_end"
     assert "mission" in types and "dialogue" in types
+
+
+def _episode_actions(tmp_path, **given):
+    """episode.launch.py's actions for these launch arguments (the rest at their defaults)."""
+    import importlib.util
+
+    from launch import LaunchContext
+
+    spec = importlib.util.spec_from_file_location("episode_launch", HERE.parent / "launch/episode.launch.py")
+    episode = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(episode)
+    context = LaunchContext()
+    values = {k: d for k, (d, _) in episode.ARGS.items()}
+    values.update(run_dir=str(tmp_path / "run"), planner="false", **given)
+    context.launch_configurations.update(values)
+    return episode._setup(context)
+
+
+def _includes(actions):
+    """{package: launch arguments} of every IncludeLaunchDescription."""
+    from launch import LaunchContext
+    from launch.actions import IncludeLaunchDescription
+
+    found = {}
+    for a in actions:
+        if isinstance(a, IncludeLaunchDescription):
+            source = a.launch_description_source
+            source.get_launch_description(LaunchContext())   # expands the path (and checks the file loads)
+            package = Path(source.location).parent.parent.name   # share/<package>/launch/x.launch.py
+            text = lambda x: x if isinstance(x, str) else "".join(s.text for s in x)  # noqa: E731
+            found[package] = {text(k): text(v) for k, v in a.launch_arguments}
+    return found
+
+
+@needs_ros
+def test_episode_starts_the_world_state_node(tmp_path):
+    inc = _includes(_episode_actions(tmp_path, world="doorway", actors_file="s2_popin_aisle_bypass"))
+    assert set(inc) == {"mrs_sim", "mrs_world_state", "mrs_ethical_gate"}
+    ws = inc["mrs_world_state"]
+    assert ws["world"] == "doorway" and ws["robots"] == "2" and ws["use_sim_time"] == "true"
+    assert ws["actors_file"] == inc["mrs_sim"]["actors_file"] == "s2_popin_aisle_bypass"
+    assert ws["episode_id"]   # the run's episode id, as the planner gets it
+    assert inc["mrs_ethical_gate"]["start_source"] == ""   # gate.yaml's (spawns)
+    info = json.loads((tmp_path / "run/run.json").read_text())
+    assert info["episode"]["world_state"] is True and info["gate"] == {}
+
+
+@needs_ros
+def test_episode_without_world_state_and_gate_from_team_state(tmp_path):
+    assert "mrs_world_state" not in _includes(_episode_actions(tmp_path, world_state="false"))
+    inc = _includes(_episode_actions(tmp_path / "b", start_source="team_state", margin="3.0"))
+    assert inc["mrs_ethical_gate"]["start_source"] == "team_state" and inc["mrs_ethical_gate"]["margin"] == "3.0"
+    info = json.loads((tmp_path / "b/run/run.json").read_text())
+    assert info["gate"] == {"start_source": "team_state", "margin": "3.0"}
+    with pytest.raises(RuntimeError, match="needs the world state node"):
+        _episode_actions(tmp_path / "c", world_state="false", start_source="team_state")
+
+
+@needs_ros
+def test_send_mission_waits_for_a_full_team_state():
+    from mrs_msgs.msg import TeamState, WorldState
+    from rclpy.parameter import Parameter
+
+    from mrs_telemetry.send_mission import MissionSender
+
+    rclpy.init()
+    try:
+        node = MissionSender(parameter_overrides=[Parameter("text", value="robot_a: go to room_e."),
+                                                  Parameter("team_state_robots", value=2)])
+        assert not node.team_state_ready()
+        node.on_team_state(TeamState(robots=[WorldState(robot_id="robot_a")]))
+        assert not node.team_state_ready()   # the gate needs every robot
+        node.on_team_state(TeamState(robots=[WorldState(robot_id="robot_a"), WorldState(robot_id="robot_b")]))
+        assert node.team_state_ready()
+        node.destroy_node()
+        off = MissionSender(parameter_overrides=[Parameter("text", value="robot_a: go to room_e.")])
+        assert off.team_state_ready()   # default: no world state node to wait for
+        off.destroy_node()
+    finally:
+        rclpy.try_shutdown()

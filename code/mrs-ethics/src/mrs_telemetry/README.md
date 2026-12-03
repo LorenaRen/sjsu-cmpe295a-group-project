@@ -22,11 +22,12 @@ results/<experiment>/<run_id>/
 colcon build --packages-up-to mrs_telemetry     # builds the sim, gate and planner too
 source install/setup.zsh
 
-# a whole recorded episode: sim + gate + planner + recorder, the mission sent for you; it ends by itself
+# a whole recorded episode: sim + world state + gate + planner + recorder, the mission sent for you; it ends by itself
 # once the robots get a plan (replans included), 600 s at most
 ros2 launch mrs_telemetry episode.launch.py \
     mission:="robot_a: go to room_e. robot_b: go to room_w." duration:=600
 ros2 launch mrs_telemetry episode.launch.py fake_script:=narrow_aisle mission:="..."   # no LLM
+ros2 launch mrs_telemetry episode.launch.py start_source:=team_state margin:=3.0 mission:="..."   # gate from live positions
 
 # or only the recorder, next to launches you start yourself
 ros2 launch mrs_telemetry record.launch.py run_dir:=results/dev/try1
@@ -53,11 +54,11 @@ rebuilds it.
 | `run_folder.py` | Folder names, `run.json` built up section by section (`git`, `recording`, `episode`, `sim`, `planner`; Module 9 will add its own), git commit and dirty state. |
 | `events.py` | One event per decision message, and per coordinator log line that is a decision (`replan` steps, `cycle_done`); the `events.jsonl` writer (flushed per line), safety-override throttle. |
 | `telemetry_node.py` | `ros2 run mrs_telemetry telemetry`: subscribes to the decision topics and `/rosout`, writes `events.jsonl`. |
-| `send_mission.py` | `ros2 run mrs_telemetry send_mission`: publishes a mission once, after the coordinator and the recorders have subscribed; with `wait_for_plan` it then waits for the robots' plan and exits, which ends the episode. |
+| `send_mission.py` | `ros2 run mrs_telemetry send_mission`: publishes a mission once, after the coordinator and the recorders have subscribed (and, with `team_state_robots`, once `/mrs/team_state` has every robot); with `wait_for_plan` it then waits for the robots' plan and exits, which ends the episode. |
 | `episode_end.py` | When the episode is over: the first ValidatedPlan after the mission, plus a grace period. |
 | `check_run.py` | `ros2 run mrs_telemetry check_run <run_dir>`: checks run.json, the bag (from its metadata.yaml), events, Gazebo log, LLM log. Pure Python, `--json` for scripts. |
 | `launch/record.launch.py` | The recorder and the telemetry node for one run folder. |
-| `launch/episode.launch.py` | Sim (with `record_gz_log`), gate, planner (`log_file` in the run folder) and recorder, plus optional mission and duration. |
+| `launch/episode.launch.py` | Sim (with `record_gz_log`), world state (Module 3; `world_state:=false` leaves it out), gate (`start_source`, `margin`), planner (`log_file` in the run folder) and recorder, plus optional mission and duration. |
 
 ## Notes
 
