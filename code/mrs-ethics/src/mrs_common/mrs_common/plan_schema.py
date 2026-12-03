@@ -24,7 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 SCHEMA_VERSION = "1.1"  # 1.1: navigation-only actions (assist, carry removed)
 
-_ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_\-]*$"
+# "-" goes last in the class, unescaped: same meaning as "\-", but the escape is not valid in every
+# JSON-schema regex dialect (Ollama 0.21.0 cannot parse it as a `format` grammar and its runner crashes).
+_ID_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]*$"
 
 
 class Action(str, Enum):
