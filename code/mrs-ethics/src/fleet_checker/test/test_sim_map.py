@@ -23,6 +23,16 @@ def test_every_mrs_sim_world_loads(path):
     load_sim_map(path)
 
 
+def test_a_map_with_timed_actors_loads(tmp_path):
+    """mrs_sim actors may have appear / disappear times (Module 3 step 4); the gate must still load the map."""
+    import yaml
+    data = yaml.safe_load(NARROW_AISLE.read_text())
+    data["actors"] = [{"id": "box_1", "type": "obstacle", "x": 4.0, "y": 0.0, "appear": 15.0, "disappear": 90.0}]
+    f = tmp_path / "timed.yaml"
+    f.write_text(yaml.safe_dump(data))
+    load_sim_map(f)
+
+
 @pytest.fixture(scope="module")
 def aisle_map():
     return load_sim_map(NARROW_AISLE)

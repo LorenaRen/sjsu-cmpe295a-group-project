@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mrs_world_state</name>
+  <version>0.1.0</version>
+  <description>Sensor abstraction for the MRS ethical gating project (Module 3): turns each robot's
+    ground-truth pose, LiDAR scan and the world's semantic map into a symbolic WorldState per robot,
+    and a TeamState with the blocked edges for the gatekeeper and monitor.</description>
+  <maintainer email="team@example.com">MRS Ethics Team</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>mrs_msgs</depend>
+  <depend>mrs_common</depend>
+  <depend>mrs_sim</depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

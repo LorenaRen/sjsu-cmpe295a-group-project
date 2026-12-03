@@ -29,7 +29,7 @@ import math
 from dataclasses import dataclass
 from itertools import combinations, pairwise
 from pathlib import Path
-from typing import Any, Mapping, NamedTuple, Sequence
+from typing import Any, Mapping, NamedTuple, Optional, Sequence
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -103,13 +103,16 @@ class _Spawn(_Strict):
 
 
 class _Actor(_Strict):
-    """A static person or obstacle box mrs_sim places in the world. The checker does not read
-    them: the people S-2 checks come from the gate's people file and /mrs/team_state."""
+    """A person or obstacle box mrs_sim places in the world, possibly only for part of the run
+    (appear / disappear, sim time [s]; mrs_sim validates them). The checker does not read them:
+    the people S-2 checks come from the gate's people file and /mrs/team_state."""
     id: str = Field(min_length=1)
     type: str = Field(min_length=1)
     x: float
     y: float
     yaw: float = 0.0
+    appear: Optional[float] = None
+    disappear: Optional[float] = None
 
 
 class _MapFile(_Strict):

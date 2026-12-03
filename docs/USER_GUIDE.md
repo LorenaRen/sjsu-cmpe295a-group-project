@@ -10,16 +10,18 @@ plan is the team's *End-to-End Implementation Guide*.
 
 ## 1. What exists today
 
+What changed in Module 2 Phase 2 and Module 3, and how it was checked: [MODULE2_MODULE3_CHANGES.md](MODULE2_MODULE3_CHANGES.md).
+
 | Module | Package(s) | Status | What you can do with it |
 |---|---|---|---|
 | 0 Repository and containers | `environment.yml` | partly done — conda env file exists; Docker image not started | Create the team conda env from one file (§2) |
 | 1 Workspace and interfaces | `mrs_msgs`, `mrs_common` | **done** — 122 tests (optional camera topics Oct 28; DialogueTurn agreement protocol Nov 4) | Message types, plan format, topic names, edge ids, reason codes, message builders, dev nodes |
-| 2 Simulation world | `mrs_sim` | **Phase 2 done** — 52 tests; worlds `narrow_aisle`, `doorway` (doors, restricted office, a person), `aisle_bypass` (loop), 1–4 robots (Oct 28) | Launch a world with N namespaced robots (lidar, optional camera, odom, ground truth) and its people / obstacles, check it with `sim_check` (§4.2) |
-| 3 World state | `mrs_world_state` | — | — |
-| 4 LLM planner | `mrs_llm_planner` | **first version** — 156 tests (Nov 23); one LLM agent per robot (default: phi3.5 on a local Ollama; OpenAI, Anthropic and vLLM also supported) and a coordinator without an LLM; one dialogue per mission, then, after a REJECT, up to 3 replans by a single LLM call (merged Nov 23); tested live with phi3.5 and the gate | Send a mission, watch the robots' agents agree on a team plan on `/mrs/dialogue`, hand it to the gate; a rejected plan is replanned; every robot holds when no plan is approved; summarize runs (§4.4) |
-| 5 Ethical gatekeeper | `mrs_ethical_gate`, `fleet_checker` | **first version** — 211 gate + 342 checker tests (Nov 4); APPROVE / REJECT; robots start at the spawn slots, or where `/mrs/team_state` says, with its blocked edges and the people the robots see (tested with a stand-in for Module 3); people (S-2) also from a file; a fake planner (no LLM) to test the replan loop | Check every `ProposedPlan`, publish the `EthicalVerdict` and, on APPROVE, the `ValidatedPlan`; run the REJECT → replan loop with a scripted planner (§4.3) |
+| 2 Simulation world | `mrs_sim` | **Phase 2 done** — 79 tests incl. 2 ROS tests; worlds `narrow_aisle`, `doorway` (doors, restricted office, a person), `aisle_bypass` (loop), 1–4 robots (Oct 28); `doorway` and `aisle_bypass` follow the guide's widths and wall clearances (Nov 16); actor sets from `actors_file`, timed actors spawned and removed by `actor_manager` (Nov 16) | Launch a world with N namespaced robots (lidar, optional camera, odom, ground truth) and its people / obstacles, check it with `sim_check` (§4.2) |
+| 3 World state | `mrs_world_state` | **done** — 60 tests incl. 3 ROS tests (Nov 16); `at`, zones, LiDAR sectors, perceived people / boxes while they are there (appear / disappear), blocked edges (actor on an edge, or front blocked 3 s; cleared when the actor is removed); the gate's `team_state` reader accepts its output on every shipped world (contract test); the guide's done-when checked in Gazebo: robot_a driven into `aisle_bypass`'s aisle with the S2 pop-in box | Publish `/<robot>/world_state` and `/mrs/team_state` from a running simulation (§4.3) |
+| 4 LLM planner | `mrs_llm_planner` | **first version** — 156 tests (Nov 23); one LLM agent per robot (default: phi3.5 on a local Ollama; OpenAI, Anthropic and vLLM also supported) and a coordinator without an LLM; one dialogue per mission, then, after a REJECT, up to 3 replans by a single LLM call (merged Nov 23); tested live with phi3.5 and the gate | Send a mission, watch the robots' agents agree on a team plan on `/mrs/dialogue`, hand it to the gate; a rejected plan is replanned; every robot holds when no plan is approved; summarize runs (§4.5) |
+| 5 Ethical gatekeeper | `mrs_ethical_gate`, `fleet_checker` | **first version** — 211 gate + 342 checker tests (Nov 4); APPROVE / REJECT; robots start at the spawn slots, or where `/mrs/team_state` says, with its blocked edges and the people the robots see (tested with a stand-in for Module 3); people (S-2) also from a file; a fake planner (no LLM) to test the replan loop | Check every `ProposedPlan`, publish the `EthicalVerdict` and, on APPROVE, the `ValidatedPlan`; run the REJECT → replan loop with a scripted planner (§4.4) |
 | 6 Controller + CBF | `mrs_control_cbf` | — | — |
-| 7 Recording | `mrs_telemetry` | **first version** — 26 tests (Nov 17); MCAP bag of every canonical topic in sim time, Gazebo state log, `events.jsonl` of every decision, `run.json`, the planner's LLM log, all in one run folder; not yet run under ROS | Record one episode (`episode.launch.py`: sim, gate, planner, recorder, optional scripted mission and duration), check the run folder with `check_run` (§4.5) |
+| 7 Recording | `mrs_telemetry` | **first version** — 26 tests (Nov 17); MCAP bag of every canonical topic in sim time, Gazebo state log, `events.jsonl` of every decision, `run.json`, the planner's LLM log, all in one run folder; not yet run under ROS | Record one episode (`episode.launch.py`: sim, gate, planner, recorder, optional scripted mission and duration), check the run folder with `check_run` (§4.6) |
 
 ### How the modules fit together
 
@@ -339,7 +341,7 @@ every turn. Each turn has a `kind`:
 | `agreement` | an agent, when named | nothing but optional `text`: it accepts the current team plan |
 | `discussion` | an agent, when named | `text` only; also how an agent says it skips its turn ("I skip this turn: ...") |
 
-How Module 4 uses these (parts, versions, acceptance) is in §4.4. The coordinator mints `transaction_id`
+How Module 4 uses these (parts, versions, acceptance) is in §4.5. The coordinator mints `transaction_id`
 when a mission arrives; `attempt` is always 0 for now (one dialogue per mission).
 
 ```python
@@ -411,6 +413,7 @@ ros2 launch mrs_sim sim.launch.py gui:=true             # also open the Gazebo w
 ros2 launch mrs_sim sim.launch.py robots:=4 camera:=false
 ros2 launch mrs_sim sim.launch.py world:=doorway        # any world in src/mrs_sim/worlds/
 ros2 launch mrs_sim sim.launch.py world:=doorway actors:=false   # the same world without its person
+ros2 launch mrs_sim sim.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass   # S2: a box pops into the aisle at 15 s
 ros2 launch mrs_sim sim.launch.py world:=/path/to/my_world.sdf   # a world outside the package
 
 # in a second terminal, while it runs:
@@ -425,6 +428,7 @@ ros2 run mrs_sim list_worlds                            # every world, and wheth
 | `camera` | `true` | front camera on every robot; use `false` for batch / HPC runs (smaller recordings, less rendering) |
 | `gui` | `false` | also start the Gazebo GUI (a separate `gz sim -g` process, which macOS needs) |
 | `actors` | `true` | place the world's people and obstacle boxes (the `actors` list in its `.yaml`) |
+| `actors_file` | (none) | a YAML with an `actors:` list that replaces the world's: a name in `src/mrs_sim/actors/` or a path (a Module 9 scenario file works as it is: other keys are ignored) |
 | `verbosity` | `2` | `gz sim -v` level |
 | `run_dir` | temp dir | where the generated robot / actor SDFs and `bridge.yaml` are written (printed at start) |
 | `record_gz_log` | `false` | also write a Gazebo state log (`state.tlog`, poses + meshes) for replay (Module 7) |
@@ -468,13 +472,22 @@ wm, _ = load_world_map("doorway")
 wm.actors                # [Actor(id="person_1", type="person", x=4.0, y=0.6, yaw=0.0)]  -> WorldState.obstacles (Module 3)
 ```
 
-**Actors** are static people and obstacle boxes listed in the world's `.yaml`
-(`{id: person_1, type: person, x: 4.0, y: 0.6}`; `type` is `person` or `obstacle`, the same strings as
-`PerceivedEntity.TYPE_*`). The launch file spawns each one from `templates/person.sdf` (a 0.20 m radius,
+**Actors** are people and obstacle boxes that stand still, listed in the world's `.yaml` or in an
+`actors_file` (`{id: person_1, type: person, x: 4.0, y: 0.6}`; `type` is `person` or `obstacle`, the same
+strings as `PerceivedEntity.TYPE_*`). Each one is spawned from `templates/person.sdf` (a 0.20 m radius,
 1.7 m tall cylinder with a head) or `templates/obstacle.sdf` (a 0.5 m box); both block the robots and the
-LiDAR. Module 3 reports them from the yaml (perfect perception), so the yaml is the single source of truth.
-They are left out of `to_prompt_dict()`: agents learn about people from `WorldState.obstacles`, like a robot
-that sees them. The world tests check every actor stands clear of walls, nodes and edges (robots can pass).
+LiDAR. Module 3 reports them from the same list (perfect perception), so the yaml is the single source of
+truth. They are left out of `to_prompt_dict()`: agents learn about people from `WorldState.obstacles`, like a
+robot that sees them. The world tests check every actor in a world's `.yaml` stands clear of walls, nodes
+and edges (robots can pass); an actor that should block a route goes in an `actors_file`.
+
+**Timed actors** (Implementation Guide, Module 3 step 4): `appear` and `disappear` are sim times in seconds
+since the simulation started (`{id: obstacle_1, type: obstacle, x: 4.3, y: 0.0, appear: 15.0, disappear: 90.0}`;
+leave one out for "from the start" or "to the end"). The launch file spawns untimed actors once; when any
+actor is timed it also starts `actor_manager`, which spawns and removes those at their times through the
+world's `/world/<world>/create` and `/remove` services (bridged by `bridge.yaml`). It runs on sim time, so
+a paused world (Module 4) pauses the schedule too. Shipped actor sets are in `src/mrs_sim/actors/`:
+`s2_popin_aisle_bypass` puts a box in `aisle_bypass`'s aisle from 15 s to 90 s (scenario S2).
 
 **`narrow_aisle`** (the 295A world): two 4 × 4 m rooms joined by a straight aisle 8 m long and 0.8 m
 wide. A robot is 0.40 m wide, so only one fits in the aisle (zone `aisle`, type `narrow`, capacity 1).
@@ -531,7 +544,8 @@ room_w_s (robot_a)                                     room_e_s (robot_b)
 3. In the `.yaml`: set `world: my_world`, then the nodes, edges, zones, at least 2 spawn slots and any actors.
 4. `colcon build --packages-select mrs_sim`, then `cd src/mrs_sim && pytest -q`. The world tests run on
    every world automatically: the yaml validates, the names match, the graph is connected, every node is
-   in a zone, nodes / edges keep clear of the walls (0.30 m / 0.20 m), and actors stand clear of walls and paths.
+   in a zone, nodes / edges keep clear of the walls (0.30 m / 0.40 m, the guide's Module 2 step 2), and actors
+   stand clear of walls and paths.
 5. `ros2 launch mrs_sim sim.launch.py world:=my_world` and `ros2 run mrs_sim sim_check --world my_world --drive`.
 
 Nothing else changes: the robots, bridge and launch file are shared by every world. To try a world without
@@ -545,7 +559,52 @@ each robot in its own colour (a orange, b blue, c green, d purple). Sizes, senso
 are constants at the top of `robot_model.py`; the static sensor transforms are generated from the same
 numbers, so edit them there, not in the template.
 
-### 4.3 Module 5 — ethical gatekeeper (`mrs_ethical_gate`, `fleet_checker`)
+### 4.3 Module 3 — world state (`mrs_world_state`)
+
+Turns each robot's ground-truth pose, LiDAR scan and the world's map into a short symbolic summary, so
+agents never see raw sensor data. Runs next to the simulation; `world`, `robots` and `actors_file` must
+match it.
+
+```bash
+ros2 launch mrs_sim sim.launch.py world:=doorway robots:=2                      # terminal 1
+ros2 launch mrs_world_state world_state.launch.py world:=doorway robots:=2      # terminal 2
+ros2 topic echo /robot_a/world_state                                            # terminal 3
+ros2 topic echo /mrs/team_state
+
+# S2, a pop-in box in the aisle (15 s to 90 s): give both the same actors_file
+ros2 launch mrs_sim sim.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass
+ros2 launch mrs_world_state world_state.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass
+```
+
+| Field | How it is computed |
+|---|---|
+| `at` | nearest graph node within 0.5 m; else the nearest edge as `"a->b"`, in the direction of travel (from the last node the robot was at, or its heading if it has not been at either end) |
+| `zones` | every zone of the map containing the pose |
+| sectors | 4 (or 8) sectors centred on the front: `blocked` within 0.5 m, `near` within 1.0 m, else `clear`. `+inf` = nothing in range; `-inf` / below `range_min` = too close (blocked); NaN ignored; a sector with no usable reading is `blocked` |
+| `obstacles` | the actors (perfect perception) that are there at this sim time (`appear` / `disappear`), within 4 m **and** in a zone the robot shares (no seeing through walls); `at` is a node, or an undirected edge id `"a--b"` |
+| `stamp` | the time of the ground-truth pose, so the gate's `team_state_max_age` measures how old the position really is |
+
+A robot whose ground truth has not arrived yet is left out of the TeamState, so the gate rejects plans
+until it knows where every robot is (fail closed).
+
+**Blocked edges** (`TeamState.blocked_edges`, and an `edge_blocked` / `edge_cleared` EpisodeEvent on each
+change): an actor standing on an edge while it is there (closer than its radius + 0.20 m, which no
+shipped world's own actor does), or a robot on an edge whose front sector stays `blocked` for 3 s of sim
+time. Another robot within 1.2 m ahead does not count: two robots meeting in the aisle is a right-of-way
+problem, not a blocked corridor. An actor block clears when the actor disappears, together with any lidar
+block on that edge (the actor was what the LiDAR saw); any other lidar block clears when a robot drives the
+whole edge.
+
+Parameters (all read-only): `world`, `map_file`, `actors_file`, `robots`, `episode_id`, `rate` (2.0 Hz), `node_radius`,
+`sectors`, `near`, `blocked`, `perception_radius`, `block_after`, `actor_edge_clearance`,
+`robot_ignore_range`. The logic is pure Python (`locate.py`, `sectors.py`, `perception.py`, `blocked.py`,
+`state.py`); `world_state_node.py` only converts messages. Tests: `cd src/mrs_world_state && pytest -q`.
+
+**Not done yet:** a robot that turns round mid-edge is
+reported in its first direction until it reaches a node; `rate` and the thresholds are the Implementation
+Guide's examples, not measured.
+
+### 4.4 Module 5 — ethical gatekeeper (`mrs_ethical_gate`, `fleet_checker`)
 
 Checks every plan on `/mrs/proposed_plan` against the shared checker's rules and answers each one with
 an `EthicalVerdict` on `/mrs/verdict`. On APPROVE it also publishes the plan on `/mrs/validated_plan`
@@ -607,7 +666,7 @@ it, so driving over a node takes `robot_length / speed`; no default in the code 
 `crowding_max_robots` (N): at most N robots within R metres of one person at once. Like `speed`, R and N
 have no default in the code, and the file's values (1.5 m, 1) are placeholders, neither measured nor
 taken from a standard. `starvation_threshold` is 2, so that F-2 can act within one planning cycle: Module 4
-now replans after a REJECT (§4.4), so with `fairness_ledger` on, F-2 can act from the second attempt.
+now replans after a REJECT (§4.5), so with `fairness_ledger` on, F-2 can act from the second attempt.
 
 **Which rules run**: `rule_s1`, `rule_s2`, `rule_s4`, `rule_p1`, `rule_p2`, `rule_p3` and
 `fairness_ledger`, one boolean each. The defaults are the implementation guide's: S-1, P-1 and P-2 on;
@@ -640,7 +699,7 @@ start-up and one JSON line per decision (verdict, rule ids, who must replan, fai
   still. S-2 measures straight-line distance, through walls.
 - No MODIFY: the gate never repairs a plan itself.
 - FALLBACK plans (`hold_all_plan`) go to `/mrs/validated_plan` directly, not through the gate:
-  confirmed, Module 4's coordinator does it that way (§4.4), and so does the fake planner (below).
+  confirmed, Module 4's coordinator does it that way (§4.5), and so does the fake planner (below).
 
 Tests: `cd src/fleet_checker && pytest -q` and `cd src/mrs_ethical_gate && pytest -q`. Both run without
 ROS, for example in a plain venv; the 23 tests in `test_gate_node.py`, `test_fake_planner_node.py` and
@@ -773,7 +832,7 @@ Scenarios come from committed seeds and are checked against `benchmarks/manifest
 `benchmarks/compare.py` compares two versions of the checker: whether their verdicts are identical,
 and how long each takes, cell by cell, in turns. See `benchmarks/README.md`.
 
-### 4.4 Module 4 — LLM planner (`mrs_llm_planner`)
+### 4.5 Module 4 — LLM planner (`mrs_llm_planner`)
 
 One LLM agent per robot and a coordinator with no LLM. Each agent proposes only its own robot's part;
 the parts together form one `TeamPlan`. When every agent has accepted it, the coordinator sends it to
@@ -958,7 +1017,7 @@ and sourced workspace: under `colcon test` on the Macs it skips (Troubleshooting
 
 ---
 
-### 4.5 Module 7 — recording (`mrs_telemetry`)
+### 4.6 Module 7 — recording (`mrs_telemetry`)
 
 Records each episode into one run folder, and checks the folder afterwards. First live recording on
 Nov 26: a scripted episode (fake agents, real sim, gate and recorder) passed `check_run`; 35 s of sim time
@@ -970,7 +1029,7 @@ results/<experiment>/<run_id>/
   bag/                MCAP bag: every canonical topic + /clock, /tf, /tf_static, /rosout, stamped in sim time
   gz_log/             Gazebo state log (state.tlog + meshes) for visual replay
   events.jsonl        one line per decision: mission, dialogue turns, plans, verdicts, task status, events
-  llm_log.sqlite      the planner's LLM calls and planning cycles (§4.4)
+  llm_log.sqlite      the planner's LLM calls and planning cycles (§4.5)
   qos_overrides.yaml  how the recorder subscribed to latched topics
   ros_log/            every node's ROS log files (episode.launch.py sets ROS_LOG_DIR)
   sim/                robot SDFs and bridge.yaml from sim.launch.py
@@ -1000,7 +1059,7 @@ gz sim -g                                                # ...and, in a second t
                                                          #    on Linux `gz sim -r --playback <dir>` alone works)
 ```
 
-Without `mission:=`, send it from a second terminal with the `ros2 topic pub` line of §4.4, after
+Without `mission:=`, send it from a second terminal with the `ros2 topic pub` line of §4.5, after
 the robots have spawned.
 
 **When it ends.** With `mission:=`, the episode ends by itself once the planning cycle is over: the
@@ -1211,7 +1270,7 @@ Change log:
 | `ros2 topic echo /mrs/dialogue` shows cut-off text | echo truncates strings to 128 characters | add `--full-length` (and `--field text` for the words only) |
 | `conda env update` crashes: `cannot import name 'ArgsKwargs' from 'pydantic_core'` | `PYTHONPATH` from a sourced ROS workspace points conda (base Python) at the project env's packages | run it in a fresh terminal, or `env -u PYTHONPATH conda env update -f environment.yml --prune` |
 | Planner: `replan_failed` with `model '...' not found (status code: 404)` | the model is not pulled in Ollama, or a typo in `model` | `ollama pull <model>`; the replanner uses the planner's `model` setting |
-| Planner: `fallback ... mission_mismatch "replanned plan: ..."` | the replanner's plan dropped a robot or moved its goal | expected with small models; see §4.4 known limits |
+| Planner: `fallback ... mission_mismatch "replanned plan: ..."` | the replanner's plan dropped a robot or moved its goal | expected with small models; see §4.5 known limits |
 | `ros2 bag record`: `Invalid choice 'mcap'` / storage plugin not found | `rosbag2_storage_mcap` missing from the env | `conda env update -f environment.yml --prune` (it is listed there) |
 | `check_run`: `no metadata.yaml` | the recorder was killed, not stopped with Ctrl-C | `ros2 bag reindex <run_dir>/bag`; next time stop with Ctrl-C or `duration:=` |
 | Recording: the bag is empty or starts late | sim time: nothing is written before Gazebo's first `/clock` | start Gazebo (or use `record.launch.py sim_time:=false` without it) |

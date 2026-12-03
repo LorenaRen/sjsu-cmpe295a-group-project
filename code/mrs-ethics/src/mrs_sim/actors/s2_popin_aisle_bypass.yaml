@@ -1,0 +1,13 @@
+# Actors for aisle_bypass (Implementation Guide, scenario S2: a pop-in obstacle appears on a robot's
+# route mid-run). Used with
+#   ros2 launch mrs_sim sim.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass
+#   ros2 launch mrs_world_state world_state.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass
+#
+# The file replaces the world's actors. Only the `actors:` key is read, so a Module 9 scenario file
+# with mission, start poses and time limit can carry the same list.
+# appear / disappear: sim time [s] since the simulation started; leave one out for "from the start"
+# or "to the end". An actor standing on an edge blocks it (TeamState.blocked_edges) while it is there.
+actors:
+  # A box in the one-lane aisle, on edge aisle_w--aisle_mid: from 15 s the aisle is blocked and
+  # robots must take the bypass; at 90 s it is removed and the edge is cleared.
+  - {id: obstacle_1, type: obstacle, x: 4.3, y: 0.0, appear: 15.0, disappear: 90.0}
