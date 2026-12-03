@@ -1,4 +1,4 @@
-"""One recorded episode: simulation, world state, gate, planner and recorder, all writing to one run folder (Module 7).
+"""One recorded episode: simulation, gate, planner and recorder, all writing to one run folder (Module 7).
 
   ros2 launch mrs_telemetry episode.launch.py                                  # run until Ctrl-C; send the mission yourself
   ros2 launch mrs_telemetry episode.launch.py \
@@ -6,21 +6,24 @@
                                                                                # get a plan; 600 s at most
   ros2 launch mrs_telemetry episode.launch.py fake_script:=narrow_aisle mission:="..."   # no LLM
   ros2 launch mrs_telemetry episode.launch.py experiment:=s1 run_id:=seed03 gui:=true
-  ros2 launch mrs_telemetry episode.launch.py scenario:=narrow_swap gui:=true      # a Workbook 2 scenario
+  ros2 launch mrs_telemetry episode.launch.py world_state:=true margin:=3.0 mission:="..."  # live positions
+  ros2 launch mrs_telemetry episode.launch.py scenario:=narrow_swap            # a Workbook 2 scenario
                                                                                # (ros2 run mrs_sim list_scenarios)
-  ros2 launch mrs_telemetry episode.launch.py start_source:=team_state mission:="..."  # gate starts from
-                                                                               # Module 3's live positions
-  ros2 launch mrs_telemetry episode.launch.py world:=aisle_bypass actors_file:=s2_popin_aisle_bypass  # pop-in box
 
-The executor (Module 6, no CBF yet) runs by default (executor:=false leaves it out): the robots drive
-the approved plan. With a mission and end_on_plan, the episode then ends once every robot has carried
-out its plan (APPROVE) or reached its hold position (FALLBACK), plus end_grace_s.
+world_state:=true also starts Module 3 (mrs_world_state) and gives the gate start_source team_state: it
+checks plans from where /mrs/team_state says the robots are, not from the spawn points. The mission is
+then sent only once a TeamState with every robot has come (team_state_timeout_s; if none comes, the
+episode ends without a mission). The gate's other settings come from top-level arguments its launch file
+declares, e.g. margin:=3.0 (the team_state error budget: mrs_ethical_gate config/gate.yaml) or
+rules_file:=<gate config/rules_all.yaml>. planner_params_file:= replaces config/planner.yaml.
+start_source:= sets the gate's start source explicitly (team_state needs world_state:=true).
 
-The world state node (Module 3) runs by default (world_state:=false leaves it out), so the agents' prompts
-carry each robot's live position, zones, sectors and perceived people / obstacles, and /mrs/team_state (with
-blocked edges) is recorded. The gate still starts plans from the map's spawn slots unless
-start_source:=team_state; then it needs the world state node, and its margin should be at least 3 s
-(gate.yaml).
+scenario:=<name> (mrs_sim/scenarios) sets world, robots, mission, the actors, world_state, start_source,
+margin and duration from the scenario file; start_source, margin and duration given here win.
+
+The executor (Module 6, no CBF yet) runs by default (executor:=false leaves it out): the robots drive the
+approved plan. With a mission and end_on_plan, the episode then ends once every robot has carried out its
+plan (APPROVE) or reached its hold position (FALLBACK), plus end_grace_s.
 
 The run folder (run_dir, or <results_root>/<experiment>/<run_id or date-time>) gets:
   bag/ (MCAP), gz_log/ (Gazebo state log), events.jsonl, llm_log.sqlite, run.json, ros_log/ (every node's
@@ -49,10 +52,11 @@ from launch_ros.actions import Node
 
 from mrs_telemetry import run_folder as RF
 from mrs_telemetry.launch_helpers import TRUE, recording_actions, resolve_run_dir
+from mrs_telemetry.episode_end import NO_TEAM_STATE
 
 ARGS = {
     "scenario": ("", "a scenario (mrs_sim/scenarios name or path): sets world, robots, mission, actors_file, "
-                     "start_source, margin and duration; start_source, margin and duration given here win"),
+                     "world_state, start_source, margin and duration; start_source, margin and duration given here win"),
     "run_dir": ("", "the run folder; empty: <results_root>/<experiment>/<run_id>"),
     "results_root": ("results", "where run folders go"),
     "experiment": ("dev", "experiment name (a folder under results_root)"),
@@ -65,12 +69,16 @@ ARGS = {
     "scan": ("true", "record the LiDAR scans"),
     "actors_file": ("", "actors that replace the world's (mrs_sim/actors/ name or path); the sim and the world "
                         "state node both get it"),
-    "world_state": ("true", "start the world state node (Module 3)"),
     "gate": ("true", "start the gate (Module 5)"),
     "planner": ("true", "start the planner (Module 4)"),
     "executor": ("true", "start the executor (Module 6): the robots drive the approved plan"),
-    "start_source": ("", "where the gate's plans start: spawns or team_state; empty: gate.yaml's (spawns)"),
+    "planner_params_file": ("", "the planner's parameters; empty: mrs_llm_planner config/planner.yaml"),
+    "world_state": ("false", "start the world state (Module 3); the gate then uses start_source team_state"),
+    "start_source": ("", "where the gate's plans start: spawns or team_state; empty: team_state with world_state, "
+                         "else gate.yaml's (spawns)"),
     "margin": ("", "the gate's margin [s]; empty: gate.yaml's"),
+    "team_state_timeout_s": ("120", "with world_state: how long to wait for a TeamState with every robot "
+                                    "before sending the mission (wall clock; then the episode ends unsent)"),
     "backend": ("", "planner LLM backend; empty: planner.yaml's (ollama)"),
     "model": ("", "planner model; empty: planner.yaml's (phi3.5)"),
     "fake_script": ("", "planner backend fake with a scripted dialogue, e.g. narrow_aisle"),
@@ -106,6 +114,8 @@ def _resolve(context) -> tuple[dict, dict]:
         v["actors_file"] = str(path)          # the scenario file is an actors file (its `actors:` list)
     if not v["start_source"]:
         v["start_source"] = sc.start_source
+    if v["start_source"] == "team_state":
+        v["world_state"] = "true"
     if not v["margin"] and sc.margin is not None:
         v["margin"] = str(sc.margin)
     if float(v["duration"]) <= 0:
@@ -124,10 +134,12 @@ def _setup(context):
         run_dir = RF.run_dir_for(get("results_root"), get("experiment"), get("run_id")).expanduser().resolve()
     robots, world = int(get("robots")), get("world")
     planner, gate, events = yes("planner"), yes("gate"), True
-    executor = yes("executor")
     world_state = yes("world_state")
-    if gate and get("start_source") == "team_state" and not world_state:
-        raise RuntimeError("start_source:=team_state needs the world state node: drop world_state:=false")
+    executor = yes("executor")
+    start_source = get("start_source") or ("team_state" if world_state else "")
+    if gate and start_source == "team_state" and not world_state:
+        raise RuntimeError("start_source:=team_state needs the world state: add world_state:=true")
+    planner_params = get("planner_params_file") or _config("mrs_llm_planner", "planner.yaml")
 
     # one id for the run folder, every message (episode_id) and the LLM log; RF.safe_name keeps it a plain token
     episode_id = RF.safe_name(f"{run_dir.parent.name}_{run_dir.name}")
@@ -151,23 +163,25 @@ def _setup(context):
         "run_dir": run_dir / RF.SIM, "record_gz_log": get("record_gz_log"), "gz_log_dir": run_dir / RF.GZ_LOG,
         "actors_file": get("actors_file")}))
     if world_state:
+        # the same episode_id as the planner's, so the gate can check that a snapshot belongs to this episode
         actions.append(_include("mrs_world_state", "world_state.launch.py",
-                                {"world": world, "robots": robots, "actors_file": get("actors_file"),
-                                 "episode_id": episode_id, "use_sim_time": "true"}))
+                                {"world": world, "robots": robots, "use_sim_time": "true", "episode_id": episode_id,
+                                 "actors_file": get("actors_file")}))
     if gate:
         # Launch arguments are shared across includes: an argument the gate's launch file declares
         # (params_file, defaulting to gate.yaml) would otherwise be the planner's too. So every include
         # gets its own params_file explicitly.
         gate_args = {"world": world, "robots": robots, "use_sim_time": "true",
-                     "params_file": _config("mrs_ethical_gate", "gate.yaml"),
-                     # empty keeps gate.yaml's; given explicitly so no other include's value leaks in
-                     "start_source": get("start_source"), "margin": get("margin")}
-        RF.update_run_json(run_dir, "gate", {k: str(v) for k, v in gate_args.items()
-                                             if k in ("start_source", "margin") and v})
+                     "params_file": _config("mrs_ethical_gate", "gate.yaml")}
+        if start_source:
+            gate_args["start_source"] = start_source
+        if get("margin"):
+            gate_args["margin"] = get("margin")
+        RF.update_run_json(run_dir, "gate", {k: str(gate_args[k]) for k in ("start_source", "margin") if k in gate_args})
         actions.append(_include("mrs_ethical_gate", "gate.launch.py", gate_args))
     if planner:
         planner_args = {"world": world, "robots": robots, "use_sim_time": "true",
-                        "params_file": _config("mrs_llm_planner", "planner.yaml"),
+                        "params_file": planner_params,
                         "log_file": run_dir / RF.LLM_LOG, "run_id": run_dir.name, "episode_id": episode_id}
         for name in ("backend", "model", "fake_script"):
             if get(name):
@@ -202,17 +216,24 @@ def _setup(context):
                       output="screen", parameters=[{
                           "text": get("mission"), "wait_for": listeners,
                           "timeout_s": float(get("mission_timeout_s")), "use_sim_time": False,
-                          # the agents and the gate get every robot's position before planning starts
+                          "wait_for_plan": sender_ends, "grace_s": float(get("end_grace_s")),
                           "team_state_robots": robots if world_state else 0,
-                          "wait_for_plan": sender_ends, "grace_s": float(get("end_grace_s"))}])
+                          "team_state_timeout_s": float(get("team_state_timeout_s"))}])
         actions.append(sender)
-        if sender_ends:
-            def _ended(event, _context):
-                if event.returncode != 0:   # a broken sender must not end the episode: Ctrl-C or duration will
-                    return [LogInfo(msg=f"[mrs_telemetry] send_mission exited with {event.returncode}; "
-                                        "the episode keeps running")]
-                return [LogInfo(msg="[mrs_telemetry] the planning cycle is over: stopping the episode"),
-                        EmitEvent(event=Shutdown(reason="planning cycle over"))]
+
+        def _ended(event, _context):
+            if world_state and event.returncode == NO_TEAM_STATE:
+                return [LogInfo(msg="[mrs_telemetry] no TeamState with every robot came: the mission was not "
+                                    "sent; stopping the episode"),
+                        EmitEvent(event=Shutdown(reason="no team state"))]
+            if not sender_ends:
+                return []
+            if event.returncode != 0:   # a broken sender must not end the episode: Ctrl-C or duration will
+                return [LogInfo(msg=f"[mrs_telemetry] send_mission exited with {event.returncode}; "
+                                    "the episode keeps running")]
+            return [LogInfo(msg="[mrs_telemetry] the planning cycle is over: stopping the episode"),
+                    EmitEvent(event=Shutdown(reason="planning cycle over"))]
+        if sender_ends or world_state:
             actions.append(RegisterEventHandler(OnProcessExit(target_action=sender, on_exit=_ended)))
         actions.append(LogInfo(msg=f"[mrs_telemetry] mission to send: {json.dumps(get('mission'))}"))
     duration = float(get("duration"))

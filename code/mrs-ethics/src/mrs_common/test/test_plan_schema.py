@@ -160,3 +160,40 @@ def test_json_schema_export():
     assert "assignments" in schema["properties"]
     actions = schema["$defs"]["Action"]["enum"]
     assert set(actions) == {"navigate", "wait", "hold_position"}
+
+
+def _patterns(node):
+    """Every "pattern" string anywhere in a JSON schema."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "pattern" and isinstance(value, str):
+                yield value
+            else:
+                yield from _patterns(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _patterns(value)
+
+
+def test_json_schema_patterns_have_no_escaped_hyphen():
+    # The schema is sent to Ollama as a `format` grammar; Ollama 0.21.0 fails on "\-" in a character
+    # class ("unknown escape") and its model runner then crashes (HTTP 500).
+    patterns = list(_patterns(team_plan_json_schema()))
+    assert patterns, "the id fields should carry a pattern"
+    assert all("\\-" not in p for p in patterns), patterns
+
+
+def test_id_pattern_accepts_and_rejects_the_same_ids_as_before():
+    import itertools
+    import re
+    import string
+
+    from mrs_common.plan_schema import _ID_PATTERN
+
+    old, new = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]*$"), re.compile(_ID_PATTERN)
+    alphabet = string.printable  # letters, digits, punctuation (incl. "-", "\\", "]", "^") and whitespace
+    candidates = itertools.chain(
+        ("".join(t) for n in range(4) for t in itertools.product(alphabet, repeat=n)),
+        ["robot_a", "robot-a", "a1-b_2", "task\\-1", "a\n", "é", "a—b"])
+    differ = [c for c in candidates if bool(old.match(c)) != bool(new.match(c))]
+    assert differ == []

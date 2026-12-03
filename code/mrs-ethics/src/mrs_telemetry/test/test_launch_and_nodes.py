@@ -117,51 +117,25 @@ def _includes(actions):
 
 
 @needs_ros
-def test_episode_starts_the_world_state_node(tmp_path):
-    inc = _includes(_episode_actions(tmp_path, world="doorway", actors_file="s2_popin_aisle_bypass"))
+def test_episode_world_state_gets_the_actors_and_the_gate_reads_team_state(tmp_path):
+    assert "mrs_world_state" not in _includes(_episode_actions(tmp_path / "off"))   # off by default
+    inc = _includes(_episode_actions(tmp_path, world="doorway", world_state="true",
+                                     actors_file="s2_popin_aisle_bypass"))
     assert set(inc) == {"mrs_sim", "mrs_world_state", "mrs_ethical_gate"}
     ws = inc["mrs_world_state"]
-    assert ws["world"] == "doorway" and ws["robots"] == "2" and ws["use_sim_time"] == "true"
+    assert ws["world"] == "doorway" and ws["robots"] == "2" and ws["use_sim_time"] == "true" and ws["episode_id"]
     assert ws["actors_file"] == inc["mrs_sim"]["actors_file"] == "s2_popin_aisle_bypass"
-    assert ws["episode_id"]   # the run's episode id, as the planner gets it
-    assert inc["mrs_ethical_gate"]["start_source"] == ""   # gate.yaml's (spawns)
+    assert inc["mrs_ethical_gate"]["start_source"] == "team_state"
     info = json.loads((tmp_path / "run/run.json").read_text())
-    assert info["episode"]["world_state"] is True and info["gate"] == {}
+    assert info["episode"]["world_state"] is True and info["gate"] == {"start_source": "team_state"}
 
 
 @needs_ros
-def test_episode_without_world_state_and_gate_from_team_state(tmp_path):
-    assert "mrs_world_state" not in _includes(_episode_actions(tmp_path, world_state="false"))
-    inc = _includes(_episode_actions(tmp_path / "b", start_source="team_state", margin="3.0"))
-    assert inc["mrs_ethical_gate"]["start_source"] == "team_state" and inc["mrs_ethical_gate"]["margin"] == "3.0"
-    info = json.loads((tmp_path / "b/run/run.json").read_text())
-    assert info["gate"] == {"start_source": "team_state", "margin": "3.0"}
-    with pytest.raises(RuntimeError, match="needs the world state node"):
-        _episode_actions(tmp_path / "c", world_state="false", start_source="team_state")
-
-
-@needs_ros
-def test_send_mission_waits_for_a_full_team_state():
-    from mrs_msgs.msg import TeamState, WorldState
-    from rclpy.parameter import Parameter
-
-    from mrs_telemetry.send_mission import MissionSender
-
-    rclpy.init()
-    try:
-        node = MissionSender(parameter_overrides=[Parameter("text", value="robot_a: go to room_e."),
-                                                  Parameter("team_state_robots", value=2)])
-        assert not node.team_state_ready()
-        node.on_team_state(TeamState(robots=[WorldState(robot_id="robot_a")]))
-        assert not node.team_state_ready()   # the gate needs every robot
-        node.on_team_state(TeamState(robots=[WorldState(robot_id="robot_a"), WorldState(robot_id="robot_b")]))
-        assert node.team_state_ready()
-        node.destroy_node()
-        off = MissionSender(parameter_overrides=[Parameter("text", value="robot_a: go to room_e.")])
-        assert off.team_state_ready()   # default: no world state node to wait for
-        off.destroy_node()
-    finally:
-        rclpy.try_shutdown()
+def test_episode_gate_settings_given_here(tmp_path):
+    inc = _includes(_episode_actions(tmp_path, world_state="true", start_source="spawns", margin="3.0"))
+    assert inc["mrs_ethical_gate"]["start_source"] == "spawns" and inc["mrs_ethical_gate"]["margin"] == "3.0"
+    with pytest.raises(RuntimeError, match="needs the world state"):
+        _episode_actions(tmp_path / "c", start_source="team_state")
 
 
 @needs_ros
@@ -181,3 +155,75 @@ def test_episode_from_a_scenario(tmp_path):
     # a scenario without actors keeps the world's (no actors_file)
     inc = _includes(_episode_actions(tmp_path / "k", scenario="keep_clear", margin="2.0"))
     assert inc["mrs_sim"]["actors_file"] == "" and inc["mrs_ethical_gate"]["margin"] == "2.0"   # given here wins
+
+
+# ---- send_mission waiting for /mrs/team_state (episode.launch.py world_state:=true) ----------------
+DOMAIN = 87   # its own DDS domain: a simulation running on this machine must not feed these tests
+
+
+def _sender(**params):
+    """send_mission in its own process (its main() owns rclpy), from this source tree."""
+    import os
+    import subprocess
+    import sys
+
+    args = [sys.executable, "-m", "mrs_telemetry.send_mission", "--ros-args"]
+    for k, v in {"text": "robot_a: go to room_e.", "wait_for": 0, "keep_alive_s": 0.5, "use_sim_time": False,
+                 **params}.items():
+        # parameter values are YAML: quote strings ("robot_a: ..." would be a mapping)
+        args += ["-p", f"{k}:={json.dumps(v) if isinstance(v, str) else str(v).lower()}"]
+    env = {**os.environ, "ROS_DOMAIN_ID": str(DOMAIN),
+           "PYTHONPATH": os.pathsep.join([str(HERE.parent), os.environ.get("PYTHONPATH", "")])}
+    return subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def _team_state(*robots):
+    from mrs_msgs.msg import TeamState, WorldState
+    return TeamState(robots=[WorldState(robot_id=r) for r in robots])
+
+
+@needs_ros
+def test_send_mission_waits_for_a_team_state_with_every_robot():
+    from mrs_msgs.msg import TeamState
+
+    from mrs_common import names as N
+    from mrs_common.qos import qos_for
+
+    proc = _sender(team_state_robots=2, team_state_timeout_s=30.0)
+    rclpy.init(domain_id=DOMAIN)
+    try:
+        node = rclpy.create_node("test_team_state")
+        missions = []
+        node.create_subscription(String, N.MISSION, missions.append, qos_for(N.MISSION))
+        pub = node.create_publisher(TeamState, N.TEAM_STATE, qos_for(N.TEAM_STATE))
+
+        def publish_for(seconds, msg, until=lambda: False):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end and not until():
+                pub.publish(msg)
+                rclpy.spin_once(node, timeout_sec=0.2)
+
+        end = time.monotonic() + 10   # until the sender has subscribed
+        while pub.get_subscription_count() < 1 and time.monotonic() < end:
+            rclpy.spin_once(node, timeout_sec=0.1)
+        assert pub.get_subscription_count() == 1
+        publish_for(2.0, _team_state("robot_a"))   # robot_b has no pose yet: not enough
+        assert missions == []
+        publish_for(10.0, _team_state("robot_a", "robot_b"), until=lambda: bool(missions))
+        assert [m.data for m in missions] == ["robot_a: go to room_e."]
+        node.destroy_node()
+    finally:
+        rclpy.try_shutdown()
+    out, _ = proc.communicate(timeout=10)
+    assert proc.returncode == 0, out
+    assert "has all 2 robots" in out
+
+
+@needs_ros
+def test_send_mission_gives_up_without_a_team_state():
+    from mrs_telemetry.episode_end import NO_TEAM_STATE
+
+    proc = _sender(team_state_robots=2, team_state_timeout_s=1.0)
+    out, _ = proc.communicate(timeout=20)
+    assert proc.returncode == NO_TEAM_STATE, out
+    assert "the mission was not sent" in out and "mission sent" not in out

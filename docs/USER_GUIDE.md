@@ -1082,20 +1082,24 @@ To record next to launches you start yourself, run only the recorder:
 
 | `episode.launch.py` argument | Default | Meaning |
 |---|---|---|
+| `scenario` | empty | a Workbook 2 scenario (`ros2 run mrs_sim list_scenarios`): sets `world`, `robots`, `mission`, `actors_file`, `world_state`, `start_source`, `margin` and `duration`; `start_source`, `margin` and `duration` given here win |
 | `run_dir` | empty | the run folder; empty: `<results_root>/<experiment>/<run_id>` |
 | `results_root`, `experiment`, `run_id` | `results`, `dev`, date-time + 4 random hex digits | where the run folder goes; parallel runs never share a default name |
 | `world`, `robots` | `narrow_aisle`, `2` | passed to the sim, world state, gate and planner |
 | `actors_file` | empty | actors that replace the world's (§4.2); the sim and the world state node both get it |
-| `world_state` | `true` | start the world state node (§4.3): the agents' prompts get each robot's live state, and `/robot_x/world_state` and `/mrs/team_state` are recorded |
 | `camera`, `gui` | `false`, `false` | robot cameras (simulated and recorded: large), Gazebo window |
 | `record_gz_log` | `true` | the Gazebo state log |
 | `scan` | `true` | record the LiDAR scans |
 | `gate`, `planner` | `true`, `true` | start the gate, the planner |
-| `start_source`, `margin` | empty, empty | the gate's start positions (`spawns` or `team_state`, which needs `world_state`) and margin [s]; empty: `gate.yaml`'s (`spawns`). Written to `run.json` when given |
+| `executor` | `true` | start the executor (Module 6, no CBF yet): the robots drive the approved plan or go to their hold positions |
+| `start_source`, `margin` | empty, empty | the gate's start positions (`spawns` or `team_state`, which needs `world_state`) and margin [s]; empty: `team_state` with `world_state`, else `gate.yaml`'s (`spawns`). Written to `run.json` when given |
 | `backend`, `model`, `fake_script` | empty | planner settings; empty: `planner.yaml`'s (ollama, phi3.5) |
+| `planner_params_file` | empty | the planner's parameter file instead of `mrs_llm_planner/config/planner.yaml` (e.g. `demo/planner_demo.yaml`) |
+| `world_state` | `false` | also start Module 3 (`mrs_world_state`, same episode_id, same `actors_file`): the agents' prompts get each robot's live state; the gate then gets `start_source:=team_state` (unless given), and the mission waits for a TeamState with every robot. A scenario with `start_source: team_state` turns it on |
+| `team_state_timeout_s` | `120` | with `world_state`: how long that wait may take [s, wall clock]; then the mission is not sent and the episode ends |
 | `mission` | empty | mission to send (by `send_mission`, below); empty: send it yourself |
 | `mission_timeout_s` | `90` | how long `send_mission` waits for its listeners and, with `world_state`, for a `/mrs/team_state` with every robot (so the first plan never reaches a gate that does not yet know where the robots are) |
-| `end_on_plan`, `end_grace_s` | `true`, `5` | with a mission: end once the robots get a plan, this many seconds later |
+| `end_on_plan`, `end_grace_s` | `true`, `5` | with a mission: end once the robots get a plan (with the executor: once they have carried it out), this many seconds later |
 | `duration` | `0` | hard limit [s, wall clock, start-up included]; 0: none |
 
 `record.launch.py` takes `run_dir`, `results_root`, `experiment`, `robots`, `camera`, `scan`,
@@ -1171,7 +1175,65 @@ that topic.
 once, but only after `wait_for` subscribers have connected (in an episode: the coordinator, the
 telemetry node and the recorder), and stays up 5 s for latecomers. With `-p wait_for_plan:=true` it
 then waits for the robots' plan (plus `grace_s`) and exits, which is how `episode.launch.py` ends. `ros2 topic pub --once` can send
-before they are connected, and the mission is then lost for them.
+before they are connected, and the mission is then lost for them. With `-p team_state_robots:=N` it also
+waits, before sending, for a `/mrs/team_state` with N robots (`episode.launch.py world_state:=true` sets
+it): a gate with `start_source: team_state` rejects every plan as `unknown_robot` until it has one, and
+Module 3 leaves out robots it has no pose for yet. None within `team_state_timeout_s` (60 s): it does
+not send and exits with code 2.
+
+With `world_state:=true`, gate settings other than `start_source` come from top-level arguments that
+`gate.launch.py` declares, e.g. `margin:=3.0` (the team_state error budget, `config/gate.yaml`) or
+`rules_file:=$(ros2 pkg prefix mrs_ethical_gate)/share/mrs_ethical_gate/config/rules_all.yaml`.
+
+#### Full-chain demo: `demo/run_demo.sh`
+
+One command for the whole chain: sim + world state (Module 3) + LLM planner (phi3.5 on Ollama) +
+gate + recorder, on `narrow_aisle` with two robots that swap rooms through the one-lane aisle.
+
+```bash
+conda activate mrs-ethics && cd code/mrs-ethics && source install/setup.zsh
+ollama serve &               # if the Ollama app is not running; once: ollama pull phi3.5
+
+demo/run_demo.sh             # scripted dialogue (both robots enter the aisle at once) + real phi3.5 replans
+demo/run_demo.sh live        # real phi3.5 dialogue + real replans (slower, less predictable)
+demo/run_demo.sh scripted ~/mrs-demo-runs/try1    # choose the run folder
+```
+
+It runs `episode.launch.py world_state:=true margin:=3.0` with the gate's `config/rules_all.yaml` and
+the planner parameters `demo/planner_demo.yaml` (a copy of `planner.yaml` with all six rules and longer
+LLM time limits; `planner.yaml` itself is unchanged). The episode ends once the robots get a plan
+(APPROVE, or FALLBACK after 3 failed replans). Then it runs `check_run`, prints every attempt (plan, LLM
+calls, verdict, constraints; `demo/summarize.py <run folder>` does this for any run) and the run folder.
+
+Run folders go to `~/mrs-demo-runs/<mode>_<date-time>` by default, outside the repository: the
+repository is on the Desktop, which iCloud syncs on some Macs, and syncing a run's bag while phi3.5 runs
+slowed the LLM calls down.
+
+First run that went through (Dec 2, `scripted`, Mac with M2 and 8 GB, on AC power but with the battery
+at 8–12 %, `kernel_task` at about 75 % CPU and a load average around 20, Chrome and VS Code open):
+
+| Attempt | Plan to the gate | Verdict | Constraint |
+|---|---|---|---|
+| 0 (scripted) | robot_a → room_e, robot_b → room_w, no order | REJECT `capacity_exceeded` (S-1) | order_before: robot_a waits for b1 |
+| 1 (phi3.5, 252 s) | b1 after a1 (the opposite order: also resolves S-1) | REJECT `node_occupied` (S-4): robot_b drives through room_e where robot_a stops | forbid_node: robot_a must not end at room_e |
+| 2 (phi3.5, 253 s) | robot_a → room_e_s; b1 after a1, then b2 wait at room_w_n | APPROVE | |
+
+Mission to APPROVE: 510 s wall clock; the whole launch, Gazebo start-up included: 561 s. Each replan was
+one phi3.5 call of 259–283 output tokens. On a quiet machine the calls should be shorter (agent calls took
+12–42 s earlier that day), but that has not been measured for the demo yet.
+
+`live` has not gone through yet: two runs the same evening ended without agreement after 3 dialogue rounds
+(705 s and 897 s, then FALLBACK; no plan reached the gate). Every reply parsed as JSON, but the plans were
+unusable: a last task that does not end at the robot's goal, circular `depends_on`, or a `depends_on` on a
+task that does not exist; the repairs did not fix them, so the agents skipped their turns. Calls took
+27–289 s each. Use `scripted` for a live demo.
+
+Known issues:
+- `planner.yaml` tells the agents S-1, P-1, P-2 (the gate's defaults). With `rules_file:=rules_all.yaml`
+  the gate checks more than the agents were told, unless `planner_params_file` says otherwise (the demo's does).
+- A robot on an edge that Module 3 marked blocked (its LiDAR saw the way blocked for 3 s) makes the gate
+  reject every plan as `unknown_robot` (fail closed; what to do there waits for Module 6).
+- No executor yet (Module 6): after APPROVE the robots do not move.
 
 Tests: `cd src/mrs_telemetry && pytest -q` (24 run without ROS; the telemetry-node and launch tests
 need the built and sourced workspace).

@@ -17,6 +17,10 @@ from __future__ import annotations
 
 from typing import Optional
 
+# send_mission's exit code when it waited for a TeamState with every robot (team_state_robots) and none
+# came: the mission was not sent, so episode.launch.py ends the episode
+NO_TEAM_STATE = 2
+
 
 class EndWatcher:
     def __init__(self, grace_s: float = 5.0):

@@ -9,13 +9,14 @@ transient-local: mrs_common.qos), waits until `wait_for` subscribers have matche
 has passed, then it publishes anyway and warns), and stays up `keep_alive_s` afterwards so a late
 subscriber still receives it.
 
-With team_state_robots:=N (N > 0) it also waits, within the same `timeout_s`, for a /mrs/team_state that
-has all N robots (Module 3's world state node). Otherwise a plan made right after the mission can reach a
-gate that starts from team_state before it knows where the robots are, and the gate rejects it unchecked.
-
 With wait_for_plan:=true it then waits for the planning cycle to end (episode_end.EndWatcher): the first
 ValidatedPlan after the mission, APPROVE or FALLBACK, plus `grace_s`. Then it exits with code 0, which
 episode.launch.py turns into the end of the episode. `plan_timeout_s` (0 = none) gives up waiting.
+
+With team_state_robots:=N (N > 0) it also waits, before sending, for the first /mrs/team_state that has
+N robots (Module 3 leaves out a robot it has no pose for yet): a gate with start_source team_state rejects
+every plan (unknown_robot) until it has one. If none comes within `team_state_timeout_s`, the mission is
+not sent and the node exits with code 2 (NO_TEAM_STATE).
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ from std_msgs.msg import String
 from mrs_common import names as N
 from mrs_common.qos import qos_for
 
-from .episode_end import EndWatcher
+from .episode_end import NO_TEAM_STATE, EndWatcher
 
 
 class MissionSender(Node):
@@ -43,9 +44,8 @@ class MissionSender(Node):
         self.wait_for_plan = bool(self.declare_parameter("wait_for_plan", False).value)
         self.plan_timeout_s = float(self.declare_parameter("plan_timeout_s", 0.0).value)
         self.team_state_robots = int(self.declare_parameter("team_state_robots", 0).value)
-        self.team_state_seen = 0   # robots in the latest /mrs/team_state
-        if self.team_state_robots > 0:
-            self.create_subscription(TeamState, N.TEAM_STATE, self.on_team_state, qos_for(N.TEAM_STATE))
+        self.team_state_timeout_s = float(self.declare_parameter("team_state_timeout_s", 60.0).value)
+        self.team_state_seen = 0   # the most robots one TeamState had so far
         if not self.text.strip():
             raise ValueError("text (the mission) must not be empty")
         self.watch = EndWatcher(float(self.declare_parameter("grace_s", 5.0).value))
@@ -53,12 +53,14 @@ class MissionSender(Node):
         if self.wait_for_plan:
             # subscribed before the mission is sent; plans that arrive before it do not count (EndWatcher)
             self.create_subscription(ValidatedPlan, N.VALIDATED_PLAN, self.on_plan, qos_for(N.VALIDATED_PLAN))
+        if self.team_state_robots > 0:
+            self.create_subscription(TeamState, N.TEAM_STATE, self.on_team_state, qos_for(N.TEAM_STATE))
 
     def on_team_state(self, msg: TeamState) -> None:
-        self.team_state_seen = len(msg.robots)
+        self.team_state_seen = max(self.team_state_seen, len({r.robot_id for r in msg.robots}))
 
-    def team_state_ready(self) -> bool:
-        return self.team_state_robots <= 0 or self.team_state_seen >= self.team_state_robots
+    def has_team_state(self) -> bool:
+        return self.team_state_seen >= self.team_state_robots
 
     def on_plan(self, msg: ValidatedPlan) -> None:
         if self.watch.on_plan(time.monotonic(), msg.source_verdict):
@@ -77,15 +79,22 @@ def main(args=None) -> int:
     log = node.get_logger()
     try:
         start = time.monotonic()   # wall clock: works with or without /clock
-        while ((node.pub.get_subscription_count() < node.wait_for or not node.team_state_ready())
-               and time.monotonic() - start < node.timeout_s):
+        while node.pub.get_subscription_count() < node.wait_for and time.monotonic() - start < node.timeout_s:
             rclpy.spin_once(node, timeout_sec=0.2)
         n = node.pub.get_subscription_count()
         if n < node.wait_for:
             log.warn(f"only {n} of {node.wait_for} subscribers after {node.timeout_s:.0f} s; sending anyway")
-        if not node.team_state_ready():
-            log.warn(f"/mrs/team_state had {node.team_state_seen} of {node.team_state_robots} robots after "
-                     f"{node.timeout_s:.0f} s; sending anyway")
+        if node.team_state_robots > 0:
+            waited = time.monotonic()
+            while not node.has_team_state() and time.monotonic() - waited < node.team_state_timeout_s:
+                rclpy.spin_once(node, timeout_sec=0.2)
+            if not node.has_team_state():
+                log.fatal(f"no {N.TEAM_STATE} with all {node.team_state_robots} robots within "
+                          f"{node.team_state_timeout_s:g} s (most seen: {node.team_state_seen}); "
+                          "the mission was not sent")
+                return NO_TEAM_STATE
+            log.info(f"{N.TEAM_STATE} has all {node.team_state_robots} robots "
+                     f"(after {time.monotonic() - waited:.1f} s)")
         node.pub.publish(String(data=node.text))
         sent = time.monotonic()
         node.watch.arm(sent)
