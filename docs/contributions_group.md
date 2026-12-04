@@ -10,7 +10,7 @@ Advisor: Professor Wencen Wu. She proposed the direction (extending her group's 
 |---|---|
 | Development environment (conda env, initial macOS setup) | Mu Chen |
 | Module 1: messages and interfaces (`mrs_msgs`, `mrs_common`) | Mu Chen |
-| Module 2: simulation (`mrs_sim`: worlds, robots, people and obstacles) | Shervan Shahparnia |
+| Module 2: simulation (`mrs_sim`: worlds, robots, people and obstacles) | Shervan Shahparnia, Mu Chen |
 | Module 3: world state (`mrs_world_state`) | Shervan Shahparnia |
 | Module 4: LLM planner, dialogue between the robots' agents | Mu Chen |
 | Module 4: LLM replanner, integrated into the coordinator | Yumeng Ren |
@@ -25,7 +25,9 @@ Advisor: Professor Wencen Wu. She proposed the direction (extending her group's 
 ## Mu Chen
 
 Conceptual:
+- Refocused the team's initial project idea into the direction we are building now.
 - Did the team's initial macOS setup: the conda environment and setup files that got ROS 2 Jazzy and Gazebo running on our Macs (meeting 2026-10-28).
+- Did a lot of work on the simulation (`mrs_sim`) alongside Shervan.
 - Designed the message interfaces, then extended them for dialogue-based coordination.
 - Designed the dialogue planner, where each robot's LLM agent negotiates the team plan. Tuning it to reasonable performance took many test runs.
 - Pushed for a bypass loop in the worlds, so the LLM has a real routing choice (2026-10-28).
@@ -36,7 +38,7 @@ Code:
 - PR #1: messages and interface utilities (Module 1).
 - PR #14: interfaces for dialogue coordination.
 - PR #23: the basic LLM planner (dialogue, no replanning), and its bug fixes.
-- PR #25: the recording module (telemetry, recorder).
+- PR #25: the recording module (telemetry, recorder), including its hooks in `mrs_sim`'s launch file.
 - PRs #21 and #24: planner documentation.
 - Environment updates (`update env and fix bug`).
 
