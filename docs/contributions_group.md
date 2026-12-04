@@ -15,7 +15,7 @@ Advisor: Professor Wencen Wu. She proposed the direction (extending her group's 
 | Module 4: LLM planner, dialogue between the robots' agents | Mu Chen |
 | Module 4: LLM replanner, integrated into the coordinator | Yumeng Ren |
 | Module 5: shared checker (`fleet_checker`) and ethical gate (`mrs_ethical_gate`) | Haoran Jiang, with Yumeng Ren (S-1, R-1, P-1 to P-3) |
-| Module 6: executor (drives the approved plan; no CBF yet) | Shervan Shahparnia |
+| Module 6: executor (drives the approved plan; no CBF yet) | Shervan Shahparnia, with fixes from Haoran Jiang |
 | Recording and telemetry (`mrs_telemetry`) | Mu Chen, extended by Shervan Shahparnia and Haoran Jiang |
 | Checker benchmarks | Haoran Jiang |
 | Scenarios and the demo runs | Shervan Shahparnia (six Workbook 2 scenarios), Haoran Jiang (full-chain demo script) |
@@ -53,6 +53,7 @@ Code:
 - PRs #15 to #20: incremental rechecks, R-1 yielder lookup, actionable S-4, rule switches.
 - PRs #13, #18 and #19: reproducible checker benchmarks and their results.
 - PR #31: integration fixes for the demo (a crash fix in the Ollama replanner, a `world_state` option in the episode launch, planner settings, the full-chain `demo/run_demo.sh` script and the run summary).
+- Helped fix the executor (Module 6) and the LLM test runs.
 - By far the most commits in the repo.
 
 ## Yumeng Ren
@@ -69,11 +70,11 @@ Code:
 ## Shervan Shahparnia
 
 Conceptual:
-- Wrote the project justification and baseline from the prior paper (Workbook 1), and shared ROS 2 learning resources with the team.
+- Shared ROS 2 learning resources with the team.
 - Designed the simulation worlds around the conflicts we test: a narrow hallway first, then the doorway and aisle-bypass worlds (with a parallel path as a "shortcut" or for a priority robot), people and obstacles.
 - Designed the world state module and the six Workbook 2 scenarios (narrow swap, blocked aisle, bypass choice, keep clear, person nearby, restricted shortcut), each with its expected conflict and rules.
-- Ran and analysed the real LLM runs (phi3.5, qwen2.5:7b, qwen3.5:9b), including the finding that S-4 has to be on to stop a collision in the narrow swap.
-- Set up the `meetings/` folder and keeps the meeting notes. Coordinated integration across modules for the demo, and drafted the report's Introduction and Related Works.
+- Ran and analysed the real LLM runs (phi3.5, qwen2.5:7b, qwen3.5:9b), with Haoran's help, including the finding that S-4 has to be on to stop a collision in the narrow swap.
+- Set up the `meetings/` folder and keeps the meeting notes. Coordinated integration across modules for the demo.
 
 Code:
 - PR #2: the Module 2 simulation package (`mrs_sim`).
