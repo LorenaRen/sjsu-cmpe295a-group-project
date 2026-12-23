@@ -70,6 +70,10 @@ class LLMError(Exception):
     """The call failed for good (after retries). reason is the mrs_common.reasons code."""
     reason = R.LLM_ERROR
 
+    def __init__(self, *args, status: Optional[int] = None):
+        super().__init__(*args)
+        self.status = status   # the HTTP status, if the server answered with an error
+
 
 class LLMTimeout(LLMError):
     reason = R.LLM_TIMEOUT
@@ -93,6 +97,11 @@ class LLMConfig:
     backoff_s: float = 1.0        # first wait; doubles each retry
     max_tokens: int = 2000
     num_ctx: int = 8192           # ollama only: context window [tokens], prompt + answer
+    send_temperature: bool = True   # openai only: false for models that refuse a temperature
+    max_cost_usd: float = 0.0     # spending cap (spend.py); 0: none
+    price_in_usd: float = 0.0     # USD per million input tokens, for the cap
+    price_out_usd: float = 0.0    # USD per million output tokens, for the cap
+    spend_file: str = "~/.mrs/openai_spend.sqlite"
 
     def __post_init__(self):
         if self.backend not in BACKENDS:
@@ -103,6 +112,10 @@ class LLMConfig:
             raise ValueError("backend openai_compatible needs base_url (e.g. http://gpu-node:8001/v1)")
         if self.timeout_s <= 0 or self.max_retries < 0 or self.backoff_s < 0 or self.max_tokens < 1:
             raise ValueError("timeout_s and max_tokens must be > 0; max_retries and backoff_s >= 0")
+        if min(self.max_cost_usd, self.price_in_usd, self.price_out_usd) < 0:
+            raise ValueError("max_cost_usd, price_in_usd and price_out_usd must be >= 0")
+        if self.max_cost_usd > 0 and not (self.price_in_usd > 0 and self.price_out_usd > 0 and self.spend_file):
+            raise ValueError("max_cost_usd needs price_in_usd and price_out_usd > 0, and a spend_file")
         if self.num_ctx <= self.max_tokens:
             raise ValueError(f"num_ctx ({self.num_ctx}) must be larger than max_tokens ({self.max_tokens})")
 
@@ -169,7 +182,7 @@ class _HTTPClient:
             retryable = status is None or status in RETRY_STATUS
             if not retryable or attempt == self.config.max_retries:
                 raise LLMError(f"HTTP {status if status is not None else 'connection error'}: "
-                               f"{raw[:300].decode(errors='replace')}")
+                               f"{raw[:300].decode(errors='replace')}", status=status)
             self._sleep(wait)
             wait *= 2
         raise AssertionError("unreachable")
@@ -189,8 +202,14 @@ class OpenAIChatClient(_HTTPClient):
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"
-        payload = {"model": self.config.model, "temperature": temperature, "max_tokens": self.config.max_tokens,
+        payload = {"model": self.config.model,
                    "messages": [{"role": m.role, "content": m.content} for m in messages]}
+        if self.config.backend == "openai":   # OpenAI deprecated max_tokens; reasoning models refuse it
+            payload["max_completion_tokens"] = self.config.max_tokens
+        else:
+            payload["max_tokens"] = self.config.max_tokens
+        if self.config.send_temperature or self.config.backend != "openai":
+            payload["temperature"] = temperature
         if schema is not None:   # structured outputs; vLLM's guided decoding takes the same field
             payload["response_format"] = {"type": "json_schema",
                                           "json_schema": {"name": "reply", "schema": schema, "strict": False}}
@@ -307,7 +326,13 @@ def make_client(config: LLMConfig, *, transport: Transport = urllib_transport,
     if config.backend == "fake":
         return FakeClient(script=fake_script) if fake_script else FakeClient()
     cls = {"anthropic": AnthropicClient, "ollama": OllamaClient}.get(config.backend, OpenAIChatClient)
-    return cls(config, transport=transport, sleep=sleep, api_key=api_key)
+    client = cls(config, transport=transport, sleep=sleep, api_key=api_key)
+    if config.max_cost_usd > 0:
+        from .spend import CappedClient, SpendLedger   # spend.py imports this module
+        return CappedClient(client, SpendLedger(config.spend_file, config.max_cost_usd),
+                            price_in=config.price_in_usd, price_out=config.price_out_usd,
+                            max_tokens=config.max_tokens)
+    return client
 
 
 def load_secrets(path: Optional[Union[str, Path]] = None) -> list[str]:

@@ -137,8 +137,8 @@ code defaults, not in `planner.yaml`: add them under `mrs_coordinator:` -> `ros_
 and pass it with `params_file:=...`.
 
 Known limits: the replan prompt has the rejected plan, the goals and the constraints, but no map,
-routes or rules, so small models may still move a target off its goal (`mission_mismatch`); the replanner calls Ollama
-whatever `backend` says. Replanning through the agents' dialogue (RoCo's design) is an open team
+routes or rules, so small models may still move a target off its goal (`mission_mismatch`); the replanner uses
+the agents' backend and model, except with `backend: fake`, where it calls Ollama. Replanning through the agents' dialogue (RoCo's design) is an open team
 decision; this central replanner could stay as a baseline condition.
 
 ## Robust with any model

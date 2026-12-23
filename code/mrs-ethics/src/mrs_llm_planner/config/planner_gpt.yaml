@@ -1,0 +1,37 @@
+# Planner settings for a GPT model through OpenAI's API. NOT the default: planner.yaml (phi3.5) is.
+# It costs money and sends the prompts (map, mission, robot states) to OpenAI.
+#
+# Before the first run, fill in model, price_in_usd and price_out_usd below, from OpenAI's current
+# model and pricing pages. Until then the planner refuses to start. Then:
+#   export OPENAI_API_KEY=...        (never write the key in this file)
+#   ros2 launch mrs_telemetry episode.launch.py scenario:=narrow_swap \
+#     planner_params_file:=$(ros2 pkg prefix --share mrs_llm_planner)/config/planner_gpt.yaml
+#
+# Everything is under "/**" because the coordinator's replanner calls the API too, not only the agents.
+/**:
+  ros__parameters:
+    backend: openai
+    model: ""                       # TODO: the model id
+    price_in_usd: 0.0               # TODO: USD per million input tokens
+    price_out_usd: 0.0              # TODO: USD per million output tokens (reasoning tokens count as output)
+    max_cost_usd: 2.0               # hard cap on everything recorded in spend_file, over all runs
+    spend_file: "~/.mrs/openai_spend.sqlite"
+    # Reasoning models refuse a temperature other than their default. false: leave it out. The logged
+    # temperature is then not what the model used, so say so when comparing with phi3.5.
+    send_temperature: false
+    max_tokens: 6000                # longest answer, reasoning included; too low gives an empty answer
+    # The rest as in planner.yaml, so that only the model changes.
+    rules: "S-1,S-4,P-1,P-2"
+    max_rounds: 3
+    run_id: dev
+    log_file: llm_log.sqlite
+    llm_timeout_s: 60.0
+    llm_max_retries: 3
+    max_repairs: 1
+    repair_temperature: 0.2
+    temperature: 0.7
+    constrained_output: true
+    conflict_hints: true
+    turn_timeout_s: 150.0
+    cycle_timeout_s: 300.0
+    verdict_timeout_s: 30.0
