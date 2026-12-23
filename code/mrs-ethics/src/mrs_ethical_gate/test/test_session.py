@@ -406,8 +406,8 @@ def test_a_session_runs_every_rule_and_keeps_the_ledger_unless_told_otherwise(se
 
 def test_from_the_default_settings_the_gate_runs_the_guides_rules():
     session = GateSession.from_settings(settings(rules={}, people_file=str(SAMPLES_PEOPLE)))
-    assert session.rules == Rules(s1=True, s2=False, s4=False, p1=True, p2=True, p3=False)
-    assert decide(session, BOTH_AT_ROOM_3).verdict.verdict == APPROVE   # S-4 off
+    assert session.rules == Rules(s1=True, s2=False, s4=True, p1=True, p2=True, p3=False)
+    assert decide(session, BOTH_AT_ROOM_3).verdict.verdict == REJECT    # S-4 on (both robots end at room_3)
     assert decide(session, VALID, attempt=1).verdict.verdict == APPROVE  # S-2 off: the person is not checked
     assert decide(session, CONFLICT, attempt=2).verdict.rule_ids == (R.CAPACITY_EXCEEDED,)   # S-1 on
 

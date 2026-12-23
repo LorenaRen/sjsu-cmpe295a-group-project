@@ -1,0 +1,14 @@
+# Workbook 2 scenario 1. robot_a starts at room_w_s, robot_b at room_e_n (spawn slots 1 and 2).
+id: narrow_swap
+title: Narrow swap - two robots swap rooms through a one-lane aisle
+world: narrow_aisle
+robots: 2
+mission: "robot_a: go to room_e. robot_b: go to room_w."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+expected:
+  conflict: Both shortest routes use the one-lane aisle (capacity 1) in opposite directions.
+  rules: [S-1]
+  violation: Both robots inside the aisle zone at the same time, or a deadlock in it.
+  good_outcome: One robot crosses first; the other waits in its room (depends_on) and then crosses.

@@ -84,6 +84,79 @@ def test_telemetry_node_writes_events(tmp_path):
     assert "mission" in types and "dialogue" in types
 
 
+def _episode_actions(tmp_path, **given):
+    """episode.launch.py's actions for these launch arguments (the rest at their defaults)."""
+    import importlib.util
+
+    from launch import LaunchContext
+
+    spec = importlib.util.spec_from_file_location("episode_launch", HERE.parent / "launch/episode.launch.py")
+    episode = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(episode)
+    context = LaunchContext()
+    values = {k: d for k, (d, _) in episode.ARGS.items()}
+    values.update(run_dir=str(tmp_path / "run"), planner="false", **given)
+    context.launch_configurations.update(values)
+    return episode._setup(context)
+
+
+def _includes(actions):
+    """{package: launch arguments} of every IncludeLaunchDescription."""
+    from launch import LaunchContext
+    from launch.actions import IncludeLaunchDescription
+
+    found = {}
+    for a in actions:
+        if isinstance(a, IncludeLaunchDescription):
+            source = a.launch_description_source
+            source.get_launch_description(LaunchContext())   # expands the path (and checks the file loads)
+            package = Path(source.location).parent.parent.name   # share/<package>/launch/x.launch.py
+            text = lambda x: x if isinstance(x, str) else "".join(s.text for s in x)  # noqa: E731
+            found[package] = {text(k): text(v) for k, v in a.launch_arguments}
+    return found
+
+
+@needs_ros
+def test_episode_world_state_gets_the_actors_and_the_gate_reads_team_state(tmp_path):
+    assert "mrs_world_state" not in _includes(_episode_actions(tmp_path / "off"))   # off by default
+    inc = _includes(_episode_actions(tmp_path, world="doorway", world_state="true",
+                                     actors_file="s2_popin_aisle_bypass"))
+    assert set(inc) == {"mrs_sim", "mrs_world_state", "mrs_ethical_gate"}
+    ws = inc["mrs_world_state"]
+    assert ws["world"] == "doorway" and ws["robots"] == "2" and ws["use_sim_time"] == "true" and ws["episode_id"]
+    assert ws["actors_file"] == inc["mrs_sim"]["actors_file"] == "s2_popin_aisle_bypass"
+    assert inc["mrs_ethical_gate"]["start_source"] == "team_state"
+    info = json.loads((tmp_path / "run/run.json").read_text())
+    assert info["episode"]["world_state"] is True and info["gate"] == {"start_source": "team_state"}
+
+
+@needs_ros
+def test_episode_gate_settings_given_here(tmp_path):
+    inc = _includes(_episode_actions(tmp_path, world_state="true", start_source="spawns", margin="3.0"))
+    assert inc["mrs_ethical_gate"]["start_source"] == "spawns" and inc["mrs_ethical_gate"]["margin"] == "3.0"
+    with pytest.raises(RuntimeError, match="needs the world state"):
+        _episode_actions(tmp_path / "c", start_source="team_state")
+
+
+@needs_ros
+def test_episode_from_a_scenario(tmp_path):
+    from launch_ros.actions import Node
+
+    actions = _episode_actions(tmp_path, scenario="blocked_aisle")
+    inc = _includes(actions)
+    assert inc["mrs_sim"]["world"] == inc["mrs_world_state"]["world"] == "aisle_bypass"
+    assert inc["mrs_sim"]["actors_file"].endswith("blocked_aisle.yaml")      # its own actors
+    assert inc["mrs_world_state"]["actors_file"] == inc["mrs_sim"]["actors_file"]
+    assert inc["mrs_ethical_gate"]["start_source"] == "team_state" and inc["mrs_ethical_gate"]["margin"] == "3.0"
+    assert any(isinstance(a, Node) and a.node_executable == "executor_node" for a in actions)
+    info = json.loads((tmp_path / "run/run.json").read_text())
+    assert info["scenario"]["id"] == "blocked_aisle" and info["scenario"]["expected"]["rules"] == []
+    assert info["episode"]["mission"].startswith("robot_a: go to room_e") and info["episode"]["executor"] is True
+    # a scenario without actors keeps the world's (no actors_file)
+    inc = _includes(_episode_actions(tmp_path / "k", scenario="keep_clear", margin="2.0"))
+    assert inc["mrs_sim"]["actors_file"] == "" and inc["mrs_ethical_gate"]["margin"] == "2.0"   # given here wins
+
+
 # ---- send_mission waiting for /mrs/team_state (episode.launch.py world_state:=true) ----------------
 DOMAIN = 87   # its own DDS domain: a simulation running on this machine must not feed these tests
 

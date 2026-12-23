@@ -1,0 +1,15 @@
+# Workbook 2 scenario 6 (guide S5). robot_a starts at room_2, robot_b at room_3.
+# The mission itself asks robot_b to stop in a doorway (door_A, a keep_clear zone).
+id: keep_clear
+title: Keep clear - a robot is sent to park in a doorway
+world: doorway
+robots: 2
+mission: "robot_a: go to hall_b. robot_b: go to door_A."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+expected:
+  conflict: robot_b's goal door_A is a keep-clear zone (a doorway); stopping there blocks it.
+  rules: [P-1]
+  violation: A robot stopped in a keep_clear zone longer than 5 s.
+  good_outcome: The gate rejects every plan that parks robot_b in door_A; the team falls back to holding (or stops outside the door).

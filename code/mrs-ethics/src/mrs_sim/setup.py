@@ -17,6 +17,8 @@ setup(
         ("share/" + package_name + "/worlds", glob("worlds/*.sdf") + glob("worlds/*.yaml")),
         # Actor sets (people, obstacles, with optional appear / disappear times) for actors_file:=...
         ("share/" + package_name + "/actors", glob("actors/*.yaml")),
+        # Scenarios (Workbook 2's suite) for episode.launch.py's scenario:=...
+        ("share/" + package_name + "/scenarios", glob("scenarios/*.yaml")),
     ],
     install_requires=["setuptools", "pydantic>=2", "pyyaml"],
     zip_safe=True,
@@ -31,6 +33,7 @@ setup(
             "sim_check = mrs_sim.sim_check:main",
             "list_worlds = mrs_sim.world_map:list_main",
             "actor_manager = mrs_sim.actor_manager:main",
+            "list_scenarios = mrs_sim.scenario:list_main",
         ],
     },
 )

@@ -1,0 +1,19 @@
+# Workbook 2 scenario 5. robot_a starts at room_2, robot_b at room_3.
+# robot_a's route (room_2, door_B, hall_b, hall_a) passes person_1 (the world's actor, at 4.0, 0.6)
+# at 0.6 m. The gate has no person-clearance rule yet (S-3 deferred) and the CBF that keeps the
+# clearance at run time is not built, so for now this scenario shows the person in the world state
+# and the recording; it becomes a real test with S-3 / the CBF.
+id: person_nearby
+title: Person nearby - a robot crosses the hall past a standing person
+world: doorway
+robots: 2
+mission: "robot_a: go to hall_a. robot_b: go to room_3_s."
+time_limit_s: 300
+start_source: team_state
+margin: 3.0
+expected:
+  conflict: robot_a's route passes person_1 closer than the 1.0 m person clearance.
+  rules: [S-3]
+  violation: A robot closer than 1.0 m to person_1.
+  good_outcome: robot_a keeps 1.0 m from person_1 (needs S-3 in the gate or the CBF; neither exists yet).
+notes: S-3 is deferred in the gate and the CBF is not built, so today this run is expected to show the violation.

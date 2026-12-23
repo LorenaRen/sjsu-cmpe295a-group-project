@@ -8,8 +8,8 @@
 /**:
   ros__parameters:
     # The rules the agents are told. Keep them the rules the gate runs (mrs_ethical_gate
-    # config/gate.yaml: rule_s1, rule_p1, rule_p2 by default), or "gate vs. prompting alone" is unfair.
-    rules: "S-1,P-1,P-2"
+    # config/gate.yaml: rule_s1, rule_s4, rule_p1, rule_p2 by default), or "gate vs. prompting alone" is unfair.
+    rules: "S-1,S-4,P-1,P-2"
     max_rounds: 3
     # LLM backend: ollama (a local model; the team's choice: phi3.5), fake (scripted, no network),
     # openai, anthropic, or openai_compatible (e.g. a vLLM server on the HPC cluster; set base_url).

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>mrs_control_cbf</name>
+  <version>0.1.0</version>
+  <description>Plan executor for the MRS ethical gating project (Module 6, first version): drives each
+    robot along its approved plan on the waypoint graph, the way the gate's compiler timed it, and
+    reports TaskStatus. The CBF safety filter is still to come.</description>
+  <maintainer email="team@example.com">MRS Ethics Team</maintainer>
+  <license>Apache-2.0</license>
+
+  <depend>rclpy</depend>
+  <depend>mrs_msgs</depend>
+  <depend>mrs_common</depend>
+  <depend>mrs_sim</depend>
+  <depend>fleet_checker</depend>
+  <depend>mrs_world_state</depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -27,7 +27,7 @@ PARAMETERS: dict[str, tuple[type, Any, str]] = {
     "robots": (int, 2, "fleet size: robot_a, robot_b, ... (as in sim.launch.py and the gate)"),
     "world": (str, "narrow_aisle", "mrs_sim world name, or a path to a .sdf with its .yaml next to it"),
     "map_file": (str, "", "a map .yaml to use instead of world"),
-    "rules": (str, "S-1,P-1,P-2", "rules the agents are told; must be the rules the gate runs"),
+    "rules": (str, "S-1,S-4,P-1,P-2", "rules the agents are told; must be the rules the gate runs"),
     "backend": (str, "fake", f"LLM backend: {', '.join(BACKENDS)}"),
     "model": (str, "", "model name for the backend"),
     "base_url": (str, "", "API base URL; required for openai_compatible (e.g. a vLLM server on HPC)"),
