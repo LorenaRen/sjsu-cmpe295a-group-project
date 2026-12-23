@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import signal
 import time
+from dataclasses import replace
 
 import rclpy
 from mrs_msgs.msg import DialogueTurn, EpisodeEvent, EthicalVerdict, ProposedPlan, TeamState, ValidatedPlan
@@ -38,9 +39,11 @@ from mrs_common.ids import new_episode_id
 from mrs_common.qos import qos_for
 
 from .agent_node import declare_parameters
+from .llm_client import load_secrets, make_client
 from .mission import MissionError, check_goals, parse_mission, room_nodes
 from .protocol import (REPLAN, CycleDone, Coordinator, Fallback, PauseWorld, ProtocolConfig,
                        ResumeWorld, SendPrompt, StartReplan, SubmitPlan, Turn, Verdict, fallback_plan)
+from .replan_client import REPLAN_BACKENDS, ChatAdapter
 from .replan_worker import ReplanWorker, is_current
 from .response_log import REPLANNER, CallContext, LoggingChat, ResponseLog
 from .settings import SettingsError, load_map, load_settings
@@ -50,6 +53,8 @@ class CoordinatorNode(Node):
     def __init__(self, **kwargs):
         super().__init__("mrs_coordinator", **kwargs)
         s = load_settings(declare_parameters(self), agent=False)
+        if s.llm.backend in REPLAN_BACKENDS:   # the replanner needs the API key, like the agents
+            load_secrets(s.secrets_file or None)
         self.settings = s
         world_map, self.spawn_nodes = load_map(s)
         self.world_name = world_map.world
@@ -189,15 +194,21 @@ class CoordinatorNode(Node):
 
         s = self.settings
         host = s.llm.base_url or "http://localhost:11434"
-        label = f"ollama/{s.llm.model}"   # the replanner always calls Ollama, whatever the agents' backend
+        # Ollama and fake: the replanner's own Ollama client. Any other backend: the agents' model.
+        same_backend = s.llm.backend in REPLAN_BACKENDS
+        label = s.llm.model_name if same_backend else f"ollama/{s.llm.model}"
 
         def client(temperature: float, timeout_s: float, round_no: int):
             # The experiment's temperature, like the agents'; repairs at repair_temperature, as theirs.
             # Every prompt and answer goes into the response log (agent "replanner"): round 0 is the
             # replan, round 1 its repair.
-            ollama = OllamaClient(model=s.llm.model, host=host, timeout=timeout_s, max_retries=1,
-                                  num_ctx=s.llm.num_ctx, temperature=temperature)
-            return LoggingChat(ollama, self.log, agent=REPLANNER, model=label, temperature=temperature,
+            if same_backend:
+                llm = make_client(replace(s.llm, timeout_s=timeout_s, max_retries=1))
+                chat = ChatAdapter(llm, temperature=temperature, timeout=timeout_s)
+            else:
+                chat = OllamaClient(model=s.llm.model, host=host, timeout=timeout_s, max_retries=1,
+                                    num_ctx=s.llm.num_ctx, temperature=temperature)
+            return LoggingChat(chat, self.log, agent=REPLANNER, model=label, temperature=temperature,
                                context=CallContext(self.episode_id, action.transaction_id, action.attempt, round_no))
 
         # One request may take the whole replan_timeout_s and is not retried after a timeout; a

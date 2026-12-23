@@ -37,6 +37,11 @@ PARAMETERS: dict[str, tuple[type, Any, str]] = {
     "llm_max_retries": (int, 3, "retries for rate limits, 5xx and connection errors"),
     "max_tokens": (int, 2000, "longest LLM answer [tokens]"),
     "num_ctx": (int, 8192, "backend ollama: context window [tokens], prompt + answer"),
+    "send_temperature": (bool, True, "backend openai: false leaves the temperature out (reasoning models refuse it)"),
+    "max_cost_usd": (float, 0.0, "hard spending cap over everything in spend_file [USD]; required for backend openai"),
+    "price_in_usd": (float, 0.0, "the model's price per million input tokens [USD], for the cap"),
+    "price_out_usd": (float, 0.0, "the model's price per million output tokens [USD], for the cap"),
+    "spend_file": (str, "~/.mrs/openai_spend.sqlite", "SQLite file with the money spent so far, shared by all nodes and runs"),
     "temperature": (float, 0.7, "sampling temperature, fixed for an experiment"),
     "constrained_output": (bool, True, "make the LLM follow the reply's JSON schema while generating (ollama, openai, openai_compatible)"),
     "max_repairs": (int, 1, "repair calls per turn for a reply that cannot be used"),
@@ -109,9 +114,14 @@ def load_settings(values: Mapping[str, Any], *, agent: bool) -> PlannerSettings:
         rules = parse_rules(v["rules"])
         llm = LLMConfig(backend=v["backend"], model=v["model"], base_url=v["base_url"],
                         api_key_env=v["api_key_env"], timeout_s=v["llm_timeout_s"],
-                        max_retries=v["llm_max_retries"], max_tokens=v["max_tokens"], num_ctx=v["num_ctx"])
+                        max_retries=v["llm_max_retries"], max_tokens=v["max_tokens"], num_ctx=v["num_ctx"],
+                        send_temperature=v["send_temperature"], max_cost_usd=v["max_cost_usd"],
+                        price_in_usd=v["price_in_usd"], price_out_usd=v["price_out_usd"],
+                        spend_file=v["spend_file"])
     except ValueError as e:
         raise SettingsError(str(e)) from e
+    _require(v["backend"] != "openai" or v["max_cost_usd"] > 0,
+             "backend openai costs money: set max_cost_usd, price_in_usd and price_out_usd (config/planner_gpt.yaml)")
     _require(0.0 <= v["temperature"] <= 2.0, f"temperature must be in [0, 2], got {v['temperature']}")
     _require(v["max_rounds"] >= 1, "max_rounds must be >= 1")
     _require(v["turn_timeout_s"] > 0 and v["verdict_timeout_s"] > 0, "timeouts must be > 0")

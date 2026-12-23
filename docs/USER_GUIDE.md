@@ -870,6 +870,10 @@ ros2 topic pub --once /mrs/mission std_msgs/msg/String \
   its cause. The plan the robots get: `ros2 topic echo /mrs/validated_plan mrs_msgs/msg/ValidatedPlan
   --qos-durability transient_local --qos-reliability reliable`. `/mrs/verdict` is not latched: start
   `ros2 topic echo /mrs/verdict` before sending the mission.
+- GPT through OpenAI's API (costs money, off by default): fill in the model and its prices in
+  `mrs_llm_planner/config/planner_gpt.yaml` and pass it as `planner_params_file` (`params_file` for
+  `planner.launch.py`). `max_cost_usd` is a hard cap over all runs: a call that could pass it is not
+  sent. The planner refuses `backend: openai` without a cap and prices.
 - Other backends: `backend:=openai|anthropic model:=<name>` (key in `OPENAI_API_KEY` /
   `ANTHROPIC_API_KEY`, from the environment or a `.env` file in the working directory, never in a
   config file), or `backend:=openai_compatible` with `base_url` in a params file (e.g. vLLM on the HPC
@@ -1009,7 +1013,7 @@ and sourced workspace: under `colcon test` on the Macs it skips (Troubleshooting
   It asks the model to keep every goal and to fix a passage conflict by making one robot wait. Small
   models may still move a target off its goal; the goal check then ends the cycle (`mission_mismatch`).
   Robot ids and targets are limited by the schema, so they cannot be misspelt.
-- The replanner calls Ollama only, whatever `backend` says.
+- The replanner uses the agents' backend and model, except with `backend: fake`, where it calls Ollama.
 - No replanning on blocked edges or failed tasks (needs Modules 3 and 6).
 - Robot positions are the spawn positions until Module 3 publishes `/mrs/team_state`.
 - `pause_world` needs a ros_gz bridge entry for the world's ControlWorld service.
